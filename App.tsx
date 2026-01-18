@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { UserProfile } from './types';
 import { onAuthStateChange } from './services/auth';
 import { initializeMenu } from './services/firestore-db';
+import SplashScreen from './components/SplashScreen';
 
 // Views
 import WelcomeView from './views/Student/WelcomeView';
@@ -14,17 +15,12 @@ import PaymentView from './views/Student/PaymentView';
 import QRView from './views/Student/QRView';
 import ServingCounterView from './views/Staff/ServingCounterView';
 
-const LoadingScreen = () => (
-  <div className="h-screen w-full flex items-center justify-center bg-background">
-    <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
-  </div>
-);
-
 type ViewState = 'WELCOME' | 'LOGIN' | 'HOME' | 'PAYMENT' | 'QR' | 'STAFF' | 'CASHIER' | 'ADMIN' | 'SERVING_COUNTER';
 
 const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showSplash, setShowSplash] = useState(true);
   const [view, setView] = useState<ViewState>('WELCOME');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
@@ -58,6 +54,11 @@ const App: React.FC = () => {
 
     return () => unsubscribe();
   }, []);
+
+  // Handle splash screen completion
+  const handleSplashFinish = () => {
+    setShowSplash(false);
+  };
 
   const handleStartOrdering = async () => {
     // Guest mode - create temporary profile
@@ -104,7 +105,19 @@ const App: React.FC = () => {
     }
   };
 
-  if (loading) return <LoadingScreen />;
+  // Show splash screen during initial load or until minimum display time
+  if (showSplash) {
+    return <SplashScreen onFinish={handleSplashFinish} minDisplayTime={2500} />;
+  }
+
+  // Show loading screen if still initializing (should be rare after splash)
+  if (loading) {
+    return (
+      <div className="h-screen w-full flex items-center justify-center bg-background">
+        <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
 
   switch (view) {
     case 'WELCOME':

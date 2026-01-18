@@ -416,9 +416,6 @@ const ServingCounterView: React.FC<ServingCounterViewProps> = ({ profile }) => {
                           const target = e.target as HTMLImageElement;
                           target.src = 'https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&q=80&w=400';
                         }}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://via.placeholder.com/150x150/f97316/ffffff?text=' + encodeURIComponent(pendingItem.itemName.substring(0, 8));
-                        }}
                       />
                       <div className="flex-1 min-w-0">
                         <h3 className="text-xl font-black text-gray-800 mb-1 break-words">{pendingItem.itemName}</h3>
@@ -463,13 +460,10 @@ const ServingCounterView: React.FC<ServingCounterViewProps> = ({ profile }) => {
                     <img
                       src={pendingItem.imageUrl || 'https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&q=80&w=400'}
                       alt={pendingItem.itemName}
+                      className="w-20 h-20 object-cover rounded-lg shadow-sm flex-shrink-0"
                       onError={(e) => {
                         const target = e.target as HTMLImageElement;
                         target.src = 'https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&q=80&w=400';
-                      }}
-                      className="w-20 h-20 object-cover rounded-lg shadow-sm flex-shrink-0"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://via.placeholder.com/150x150/f97316/ffffff?text=' + encodeURIComponent(pendingItem.itemName.substring(0, 8));
                       }}
                     />
                     <div className="flex-1 min-w-0">
