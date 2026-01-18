@@ -84,7 +84,18 @@ const App: React.FC = () => {
 
   const handleLoginSuccess = async (userProfile: UserProfile) => {
     setProfile(userProfile);
-    // View will be set automatically by auth state listener based on role
+    // Immediately route based on role
+    if (userProfile.role === 'admin') {
+      setView('ADMIN');
+    } else if (userProfile.role === 'cashier') {
+      setView('CASHIER');
+    } else if (userProfile.role === 'server') {
+      setView('SERVING_COUNTER');
+    } else if (userProfile.role === 'student') {
+      setView('HOME');
+    } else {
+      setView('WELCOME');
+    }
   };
 
   const handleLogout = async () => {

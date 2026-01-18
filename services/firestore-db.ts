@@ -71,27 +71,37 @@ const orderToFirestore = (order: Order) => ({
   confirmedAt: order.confirmedAt ? Timestamp.fromMillis(order.confirmedAt) : null
 });
 
-const firestoreToOrder = (id: string, data: any): Order => ({
-  id,
-  userId: data.userId,
-  userName: data.userName,
-  items: data.items.map((item: any) => ({
-    ...item,
-    servedQty: item.servedQty || 0,
-    remainingQty: item.remainingQty !== undefined ? item.remainingQty : item.quantity
-  })),
-  totalAmount: data.totalAmount,
-  paymentType: data.paymentType,
-  paymentStatus: data.paymentStatus,
-  orderStatus: data.orderStatus,
-  qrStatus: data.qrStatus,
-  createdAt: data.createdAt?.toMillis() || Date.now(),
-  scannedAt: data.scannedAt?.toMillis(),
-  servedAt: data.servedAt?.toMillis(),
-  cafeteriaId: data.cafeteriaId,
-  confirmedBy: data.confirmedBy,
-  confirmedAt: data.confirmedAt?.toMillis()
-});
+const firestoreToOrder = (id: string, data: any): Order => {
+  // Helper to safely convert Firestore Timestamp to milliseconds
+  const toMillis = (timestamp: any): number | undefined => {
+    if (!timestamp) return undefined;
+    if (typeof timestamp.toMillis === 'function') return timestamp.toMillis();
+    if (typeof timestamp === 'number') return timestamp;
+    return undefined;
+  };
+
+  return {
+    id,
+    userId: data.userId,
+    userName: data.userName,
+    items: data.items.map((item: any) => ({
+      ...item,
+      servedQty: item.servedQty || 0,
+      remainingQty: item.remainingQty !== undefined ? item.remainingQty : item.quantity
+    })),
+    totalAmount: data.totalAmount,
+    paymentType: data.paymentType,
+    paymentStatus: data.paymentStatus,
+    orderStatus: data.orderStatus,
+    qrStatus: data.qrStatus,
+    createdAt: toMillis(data.createdAt) || Date.now(),
+    scannedAt: toMillis(data.scannedAt),
+    servedAt: toMillis(data.servedAt),
+    cafeteriaId: data.cafeteriaId,
+    confirmedBy: data.confirmedBy,
+    confirmedAt: toMillis(data.confirmedAt)
+  };
+};
 
 // ============================================================================
 // 1. USER & ROLE MANAGEMENT
@@ -102,6 +112,14 @@ export const getUserProfile = async (uid: string): Promise<UserProfile | null> =
     const userDoc = await getDoc(doc(db, "users", uid));
     if (userDoc.exists()) {
       const data = userDoc.data();
+      // Helper to safely convert Timestamp
+      const toMillis = (ts: any): number | undefined => {
+        if (!ts) return undefined;
+        if (typeof ts.toMillis === 'function') return ts.toMillis();
+        if (typeof ts === 'number') return ts;
+        return undefined;
+      };
+      
       return {
         uid: data.uid,
         name: data.name,
@@ -109,8 +127,8 @@ export const getUserProfile = async (uid: string): Promise<UserProfile | null> =
         role: data.role,
         studentType: data.studentType,
         active: data.active ?? true,
-        createdAt: data.createdAt?.toMillis() || Date.now(),
-        lastActive: data.lastActive?.toMillis()
+        createdAt: toMillis(data.createdAt) || Date.now(),
+        lastActive: toMillis(data.lastActive)
       } as UserProfile;
     }
     return null;
@@ -163,11 +181,31 @@ export const toggleUserStatus = async (uid: string, active: boolean): Promise<vo
 };
 
 export const listenToAllUsers = (callback: (users: UserProfile[]) => void): (() => void) => {
+  // Query without orderBy to avoid index requirement, sort in-memory
   return onSnapshot(
-    query(collection(db, "users"), orderBy("createdAt", "desc")),
+    query(collection(db, "users")),
     (snapshot) => {
       const users = snapshot.docs.map(doc => {
         const data = doc.data();
+        // Handle Timestamp conversion safely
+        let createdAt = Date.now();
+        if (data.createdAt) {
+          if (typeof data.createdAt.toMillis === 'function') {
+            createdAt = data.createdAt.toMillis();
+          } else if (typeof data.createdAt === 'number') {
+            createdAt = data.createdAt;
+          }
+        }
+        
+        let lastActive: number | undefined = undefined;
+        if (data.lastActive) {
+          if (typeof data.lastActive.toMillis === 'function') {
+            lastActive = data.lastActive.toMillis();
+          } else if (typeof data.lastActive === 'number') {
+            lastActive = data.lastActive;
+          }
+        }
+        
         return {
           uid: doc.id,
           name: data.name,
@@ -175,10 +213,10 @@ export const listenToAllUsers = (callback: (users: UserProfile[]) => void): (() 
           role: data.role,
           studentType: data.studentType,
           active: data.active ?? true,
-          createdAt: data.createdAt?.toMillis() || Date.now(),
-          lastActive: data.lastActive?.toMillis()
+          createdAt,
+          lastActive
         } as UserProfile;
-      });
+      }).sort((a, b) => b.createdAt - a.createdAt); // Sort by createdAt descending in-memory
       callback(users);
     },
     (error) => {
@@ -228,13 +266,19 @@ export const deleteMenuItem = async (id: string): Promise<void> => {
 };
 
 export const listenToMenu = (callback: (items: MenuItem[]) => void): (() => void) => {
+  // Query all menu items (no index needed), filter and sort in-memory
+  // This is simpler and more reliable than composite index query
   return onSnapshot(
-    query(collection(db, "menu"), where("active", "==", true), orderBy("name")),
+    query(collection(db, "menu")),
     (snapshot) => {
-      const items = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      } as MenuItem));
+      const items = snapshot.docs
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        } as MenuItem))
+        .filter(item => item.active !== false) // Filter active items in-memory
+        .sort((a, b) => a.name.localeCompare(b.name)); // Sort by name in-memory
+      
       callback(items);
     },
     (error) => {
@@ -259,6 +303,22 @@ export const initializeMenu = async (): Promise<void> => {
       });
       await batch.commit();
       console.log("✅ Menu initialized with default items");
+      
+      // Also initialize inventory for menu items
+      const inventoryBatch = writeBatch(db);
+      INITIAL_MENU.forEach(item => {
+        const invRef = doc(db, "inventory", item.id);
+        inventoryBatch.set(invRef, {
+          itemId: item.id,
+          itemName: item.name,
+          openingStock: 100,
+          consumed: 0,
+          category: item.category,
+          lastUpdated: serverTimestamp()
+        });
+      });
+      await inventoryBatch.commit();
+      console.log("✅ Inventory initialized for menu items");
     }
   } catch (error) {
     console.error("Error initializing menu:", error);
@@ -269,12 +329,19 @@ export const initializeMenu = async (): Promise<void> => {
 export const getInventory = async (): Promise<InventoryItem[]> => {
   try {
     const snapshot = await getDocs(collection(db, "inventory"));
+    const toMillis = (ts: any): number => {
+      if (!ts) return Date.now();
+      if (typeof ts.toMillis === 'function') return ts.toMillis();
+      if (typeof ts === 'number') return ts;
+      return Date.now();
+    };
+    
     return snapshot.docs.map(doc => ({
       itemId: doc.id,
       itemName: doc.data().itemName,
       openingStock: doc.data().openingStock || 0,
       consumed: doc.data().consumed || 0,
-      lastUpdated: doc.data().lastUpdated?.toMillis() || Date.now(),
+      lastUpdated: toMillis(doc.data().lastUpdated),
       category: doc.data().category || ""
     } as InventoryItem));
   } catch (error) {
@@ -334,12 +401,19 @@ export const listenToInventory = (callback: (items: InventoryItem[]) => void): (
   return onSnapshot(
     collection(db, "inventory"),
     (snapshot) => {
+      const toMillis = (ts: any): number => {
+        if (!ts) return Date.now();
+        if (typeof ts.toMillis === 'function') return ts.toMillis();
+        if (typeof ts === 'number') return ts;
+        return Date.now();
+      };
+      
       const items = snapshot.docs.map(doc => ({
         itemId: doc.id,
         itemName: doc.data().itemName,
         openingStock: doc.data().openingStock || 0,
         consumed: doc.data().consumed || 0,
-        lastUpdated: doc.data().lastUpdated?.toMillis() || Date.now(),
+        lastUpdated: toMillis(doc.data().lastUpdated),
         category: doc.data().category || ""
       } as InventoryItem));
       callback(items);
@@ -937,10 +1011,17 @@ export const getScanLogs = async (limitCount: number = 100): Promise<ScanLog[]> 
     const snapshot = await getDocs(
       query(collection(db, "scanLogs"), orderBy("scanTime", "desc"), limit(limitCount))
     );
+    const toMillis = (ts: any): number => {
+      if (!ts) return Date.now();
+      if (typeof ts.toMillis === 'function') return ts.toMillis();
+      if (typeof ts === 'number') return ts;
+      return Date.now();
+    };
+    
     return snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data(),
-      scanTime: doc.data().scanTime?.toMillis() || Date.now()
+      scanTime: toMillis(doc.data().scanTime)
     } as ScanLog));
   } catch (error) {
     console.error("Error getting scan logs:", error);
@@ -953,10 +1034,17 @@ export const getServeLogs = async (limitCount: number = 100): Promise<ServeLog[]
     const snapshot = await getDocs(
       query(collection(db, "serveLogs"), orderBy("servedAt", "desc"), limit(limitCount))
     );
+    const toMillis = (ts: any): number => {
+      if (!ts) return Date.now();
+      if (typeof ts.toMillis === 'function') return ts.toMillis();
+      if (typeof ts === 'number') return ts;
+      return Date.now();
+    };
+    
     return snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data(),
-      servedAt: doc.data().servedAt?.toMillis() || Date.now()
+      servedAt: toMillis(doc.data().servedAt)
     } as ServeLog));
   } catch (error) {
     console.error("Error getting serve logs:", error);
