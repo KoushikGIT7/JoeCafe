@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { UserProfile } from './types';
+import { onAuthStateChange } from './services/auth';
+import { initializeMenu } from './services/firestore-db';
 
 // Views
 import WelcomeView from './views/Student/WelcomeView';
@@ -21,49 +23,53 @@ const LoadingScreen = () => (
 type ViewState = 'WELCOME' | 'LOGIN' | 'HOME' | 'PAYMENT' | 'QR' | 'STAFF' | 'CASHIER' | 'ADMIN' | 'SERVING_COUNTER';
 
 const App: React.FC = () => {
-  // Load profile from localStorage on mount (for guest mode persistence)
-  const loadProfileFromStorage = (): UserProfile | null => {
-    try {
-      const stored = localStorage.getItem('joe_student_profile');
-      if (stored) {
-        return JSON.parse(stored);
-      }
-    } catch (e) {
-      console.error('Error loading profile from storage:', e);
-    }
-    return null;
-  };
-
-  const [profile, setProfile] = useState<UserProfile | null>(loadProfileFromStorage());
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<ViewState>(profile ? 'HOME' : 'WELCOME');
+  const [view, setView] = useState<ViewState>('WELCOME');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
-  // Save profile to localStorage whenever it changes
+  // Initialize Firebase auth state listener
   useEffect(() => {
-    if (profile) {
-      localStorage.setItem('joe_student_profile', JSON.stringify(profile));
-    } else {
-      localStorage.removeItem('joe_student_profile');
-    }
-  }, [profile]);
+    // Initialize menu on first load
+    initializeMenu();
 
-  useEffect(() => {
-    setLoading(false);
+    const unsubscribe = onAuthStateChange((firebaseUser, userProfile) => {
+      if (userProfile) {
+        setProfile(userProfile);
+        
+        // Route based on role
+        if (userProfile.role === 'admin') {
+          setView('ADMIN');
+        } else if (userProfile.role === 'cashier') {
+          setView('CASHIER');
+        } else if (userProfile.role === 'server') {
+          setView('SERVING_COUNTER');
+        } else if (userProfile.role === 'student') {
+          setView('HOME');
+        } else {
+          setView('WELCOME');
+        }
+      } else {
+        setProfile(null);
+        setView('WELCOME');
+      }
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
   }, []);
 
-  const handleStartOrdering = () => {
-    const studentUser: UserProfile = {
-      uid: 'student_' + Math.random().toString(36).substr(2, 9),
-      name: 'Campus Student',
-      email: 'student@campus.edu',
-      role: 'student',
-      active: true,
-      createdAt: Date.now(),
-      studentType: 'dayScholar'
-    };
-    setProfile(studentUser);
-    setView('HOME');
+  const handleStartOrdering = async () => {
+    // Guest mode - create temporary profile
+    const { signInAsGuest } = await import('./services/auth');
+    try {
+      const guestProfile = await signInAsGuest('Campus Student', 'dayScholar');
+      setProfile(guestProfile);
+      setView('HOME');
+    } catch (error) {
+      console.error('Error creating guest profile:', error);
+      alert('Failed to start ordering. Please try again.');
+    }
   };
 
   const navigateToHome = () => setView('HOME');
@@ -75,49 +81,27 @@ const App: React.FC = () => {
     setView('QR');
   };
 
-  const handleLoginSuccess = (role: 'admin' | 'server' | 'cashier') => {
-    let userProfile: UserProfile;
-    
-    if (role === 'server') {
-      userProfile = {
-        uid: 'server_01',
-        name: 'Kitchen Server',
-        email: 'server@joe.com',
-        role: 'server',
-        active: true,
-        createdAt: Date.now()
-      };
-      setProfile(userProfile);
-      setView('SERVING_COUNTER');
-    } else if (role === 'cashier') {
-      userProfile = {
-        uid: 'cash_01',
-        name: 'Cashier Node',
-        email: 'cashier@joe.com',
-        role: 'cashier',
-        active: true,
-        createdAt: Date.now()
-      };
-      setProfile(userProfile);
-      setView('CASHIER');
-    } else {
-      userProfile = {
-        uid: 'admin_root',
-        name: 'Root Administrator',
-        email: 'admin@joe.com',
-        role: 'admin',
-        active: true,
-        createdAt: Date.now()
-      };
-      setProfile(userProfile);
-      setView('ADMIN');
-    }
+  const handleLoginSuccess = async (userProfile: UserProfile) => {
+    setProfile(userProfile);
+    // View will be set automatically by auth state listener based on role
   };
 
-  const handleLogout = () => {
-    setProfile(null);
-    localStorage.removeItem('joe_student_profile');
-    setView('WELCOME');
+  const handleLogout = async () => {
+    const { signOut } = await import('./services/auth');
+    try {
+      await signOut();
+      // Clear guest session if exists
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('joe_guest_profile');
+      }
+      setProfile(null);
+      setView('WELCOME');
+    } catch (error) {
+      console.error('Logout error:', error);
+      // Force logout even if error
+      setProfile(null);
+      setView('WELCOME');
+    }
   };
 
   if (loading) return <LoadingScreen />;

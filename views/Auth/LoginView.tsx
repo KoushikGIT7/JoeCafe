@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { ChevronLeft, Mail, Lock, Loader2, ArrowRight } from 'lucide-react';
 import Logo from '../../components/Logo';
+import { signIn, getUserProfile } from '../../services/auth';
+import { UserProfile } from '../../types';
 
 interface LoginViewProps {
-  onSuccess: (role: 'admin' | 'server' | 'cashier') => void;
+  onSuccess: (profile: UserProfile) => void;
   onBack: () => void;
 }
 
@@ -11,36 +13,39 @@ const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onBack }) => {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError('');
     
-    // Simulated auth - check credentials and determine role
-    setTimeout(() => {
+    try {
+      // Sign in with Firebase
+      const firebaseUser = await signIn(email, password);
+      
+      // Get user profile from Firestore
+      const userProfile = await getUserProfile(firebaseUser.uid);
+      
+      if (!userProfile) {
+        throw new Error('User profile not found. Please contact administrator.');
+      }
+      
+      if (!userProfile.active) {
+        throw new Error('Your account has been deactivated. Please contact administrator.');
+      }
+      
+      // Check if user has required role
+      if (!['admin', 'server', 'cashier'].includes(userProfile.role)) {
+        throw new Error('Access denied. This portal is for staff members only.');
+      }
+      
+      onSuccess(userProfile);
+    } catch (err: any) {
+      console.error('Login error:', err);
+      setError(err.message || 'Invalid credentials. Please try again.');
       setLoading(false);
-      
-      // Server/Kitchen credentials
-      if (email === 'server@joe.com' && password === 'server123') {
-        onSuccess('server');
-        return;
-      }
-      
-      // Cashier credentials
-      if (email === 'cashier@joe.com' && password === 'cashier123') {
-        onSuccess('cashier');
-        return;
-      }
-      
-      // Admin credentials (default)
-      if ((email === 'admin@joe.com' && password === 'admin123') || !email) {
-        onSuccess('admin');
-        return;
-      }
-      
-      // Invalid credentials
-      alert('Invalid credentials. Try:\nServer: server@joe.com / server123\nCashier: cashier@joe.com / cashier123\nAdmin: admin@joe.com / admin123');
-    }, 1000);
+    }
   };
 
   return (
@@ -87,6 +92,12 @@ const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onBack }) => {
             />
           </div>
         </div>
+
+        {error && (
+          <div className="bg-error/10 border border-error/20 text-error text-sm font-bold p-3 rounded-xl">
+            {error}
+          </div>
+        )}
 
         <button
           type="submit"

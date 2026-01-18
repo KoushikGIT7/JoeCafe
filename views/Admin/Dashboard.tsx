@@ -16,7 +16,7 @@ import {
   listenToAllOrders, listenToMenu, listenToAllUsers,
   updateUserRole, toggleUserStatus, addMenuItem, updateMenuItem, deleteMenuItem,
   listenToSettings, updateSettings, listenToInventory, updateInventoryItem
-} from '../../services/db';
+} from '../../services/firestore-db';
 import { CATEGORIES } from '../../constants';
 import Logo from '../../components/Logo';
 

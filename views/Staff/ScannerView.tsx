@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { LogOut, Scan, CheckCircle, AlertCircle, RefreshCw, Smartphone, Package, User, Clock } from 'lucide-react';
 import { UserProfile } from '../../types';
-import { scanAndServeOrder } from '../../services/db';
+import { scanAndServeOrder } from '../../services/firestore-db';
 import Logo from '../../components/Logo';
 
 interface ScannerViewProps {

@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronLeft, CreditCard, Smartphone, Landmark, Banknote, ShieldCheck, Loader2, CheckCircle2, Clock } from 'lucide-react';
 import { UserProfile, CartItem } from '../../types';
-import { createOrder, listenToOrder } from '../../services/db';
+import { createOrder, listenToOrder } from '../../services/firestore-db';
 
 interface PaymentViewProps {
   profile: UserProfile;
@@ -33,7 +33,8 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
   useEffect(() => {
     if (!profile?.uid) return;
     
-    const savedOrderId = localStorage.getItem('joe_pending_order_id');
+    // Check sessionStorage for pending order (guest mode) or get from Firestore
+    const savedOrderId = sessionStorage.getItem('joe_pending_order_id');
     if (savedOrderId) {
       console.log('🔄 Restoring pending order state for:', savedOrderId);
       // Check if order is still pending or already approved
@@ -43,7 +44,7 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
             // Order was already approved, navigate to QR
             console.log('✅ Order already approved, navigating to QR');
             setOrderId(savedOrderId);
-            localStorage.removeItem('joe_pending_order_id');
+            sessionStorage.removeItem('joe_pending_order_id');
             onSuccess(savedOrderId);
             unsubscribe(); // Stop listening once we navigate
           } else if (order.paymentStatus === 'PENDING') {
@@ -85,7 +86,7 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
           console.log('✅ Payment confirmed! Navigating to QR view...');
           hasNavigated = true;
           // Clear pending order ID from storage
-          localStorage.removeItem('joe_pending_order_id');
+          sessionStorage.removeItem('joe_pending_order_id');
           // Immediately navigate to QR view when payment is confirmed
           onSuccess(orderId);
         } else if (!order) {
@@ -126,14 +127,15 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
       });
 
       setOrderId(newOrderId);
+      // Clear cart (keep in localStorage for UX, but order is in Firestore)
       localStorage.removeItem('joe_cart');
       
       if (isCash) {
-        // Save order ID to localStorage so we can restore state on reload
-        localStorage.setItem('joe_pending_order_id', newOrderId);
+        // Save order ID to sessionStorage so we can restore state on reload
+        sessionStorage.setItem('joe_pending_order_id', newOrderId);
         setState('CASH_WAITING');
       } else {
-        localStorage.removeItem('joe_pending_order_id');
+        sessionStorage.removeItem('joe_pending_order_id');
         onSuccess(newOrderId);
       }
     } catch (err) {
@@ -165,27 +167,34 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
       if (!orderId) return;
       console.log('🔄 Manual check triggered for order:', orderId);
       
-      // Force reload from localStorage and check order
-      const storedOrders = JSON.parse(localStorage.getItem('joe_mock_orders') || '[]');
-      const order = storedOrders.find((o: any) => o.id === orderId);
-      
-      console.log('📋 Manual check result:', {
-        orderFound: !!order,
-        paymentStatus: order?.paymentStatus,
-        qrStatus: order?.qrStatus
-      });
-      
-      if (order && order.paymentStatus === 'SUCCESS' && order.qrStatus === 'ACTIVE') {
-        console.log('✅ Order approved! Navigating to QR...');
-        setOrderStatus('APPROVED');
-        localStorage.removeItem('joe_pending_order_id');
-        onSuccess(orderId);
-      } else {
-        setOrderStatus(order?.paymentStatus === 'PENDING' ? 'PENDING' : null);
-        alert(order 
-          ? `Order status: ${order.paymentStatus}, QR: ${order.qrStatus}. Still waiting for approval.`
-          : 'Order not found. Please contact support.'
-        );
+      // Check order from Firestore
+      const { getDoc, doc } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      try {
+        const orderDoc = await getDoc(doc(db, 'orders', orderId));
+        if (orderDoc.exists()) {
+          const order = orderDoc.data();
+          console.log('📋 Manual check result:', {
+            orderFound: true,
+            paymentStatus: order.paymentStatus,
+            qrStatus: order.qrStatus
+          });
+          
+          if (order.paymentStatus === 'SUCCESS' && order.qrStatus === 'ACTIVE') {
+            console.log('✅ Order approved! Navigating to QR...');
+            setOrderStatus('APPROVED');
+            sessionStorage.removeItem('joe_pending_order_id');
+            onSuccess(orderId);
+          } else {
+            setOrderStatus(order.paymentStatus === 'PENDING' ? 'PENDING' : null);
+            alert(`Order status: ${order.paymentStatus}, QR: ${order.qrStatus}. Still waiting for approval.`);
+          }
+        } else {
+          alert('Order not found. Please contact support.');
+        }
+      } catch (error) {
+        console.error('Error checking order:', error);
+        alert('Error checking order status. Please try again.');
       }
     };
     

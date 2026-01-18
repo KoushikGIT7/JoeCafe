@@ -6,7 +6,7 @@ import {
   Receipt, Download, Calendar, Filter
 } from 'lucide-react';
 import { UserProfile, Order } from '../../types';
-import { listenToPendingCashOrders, confirmCashPayment, listenToAllOrders } from '../../services/db';
+import { listenToPendingCashOrders, confirmCashPayment, listenToAllOrders } from '../../services/firestore-db';
 import Logo from '../../components/Logo';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
 

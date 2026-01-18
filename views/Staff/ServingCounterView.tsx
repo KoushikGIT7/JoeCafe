@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CheckCircle, AlertCircle, Scan, Search } from 'lucide-react';
 import { UserProfile, Order } from '../../types';
-import { listenToActiveOrders, listenToPendingItems, serveItem, validateQRForServing, PendingItem } from '../../services/db';
+import { listenToActiveOrders, listenToPendingItems, serveItem, validateQRForServing, PendingItem } from '../../services/firestore-db';
 import { initializeScanner, getScanner } from '../../services/scanner';
 
 interface ServingCounterViewProps {

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, MenuItem, CartItem, Order } from '../../types';
 import { CATEGORIES } from '../../constants';
-import { listenToMenu, listenToAllOrders } from '../../services/db';
+import { listenToMenu, listenToAllOrders } from '../../services/firestore-db';
 import Logo from '../../components/Logo';
 
 interface HomeViewProps {

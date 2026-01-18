@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { ChevronLeft, CheckCircle2, Info, Share2, Clock, Loader2, AlertCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { listenToOrder } from '../../services/db';
+import { listenToOrder } from '../../services/firestore-db';
 import { Order } from '../../types';
 import { generateQRPayload } from '../../services/qr';
 
