@@ -60,7 +60,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
           <img
             src="/JeoLogoFinal.png"
             alt="JOE Logo"
-            className="w-32 h-32 md:w-40 md:h-40 object-contain drop-shadow-2xl"
+            className="w-[140px] h-[140px] sm:w-[160px] sm:h-[160px] md:w-[180px] md:h-[180px] object-contain drop-shadow-2xl"
             onError={(e) => {
               // Fallback to text logo if image fails to load
               const target = e.target as HTMLImageElement;
@@ -73,11 +73,11 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
           
           {/* Fallback text logo */}
           <div 
-            className="hidden items-center font-bold text-5xl text-white"
+            className="hidden items-center font-bold text-6xl sm:text-7xl text-white"
             style={{ display: 'none' }}
           >
             <span>JOE</span>
-            <div className="bg-[#34D399] rounded-full ml-2 w-3 h-3" />
+            <div className="bg-[#34D399] rounded-full ml-2 w-4 h-4" />
           </div>
         </div>
 
@@ -108,7 +108,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
           animate-[taglineEntrance_0.6s_ease-out_0.5s_both]
         `}
       >
-        <p className="text-white text-xl md:text-2xl font-bold tracking-tight">
+        <p className="text-white text-lg sm:text-xl md:text-2xl font-medium tracking-tight px-4">
           Fast food. No chaos.
         </p>
         

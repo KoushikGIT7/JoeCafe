@@ -179,104 +179,66 @@ export const createUserProfile = async (
 
 /**
  * Sign in with email and password
- * Auto-creates user profile if missing (UPSERT pattern)
+ * OPTIMIZED FOR SPEED: Single getDoc read, no retries
  * Returns both user and profile for immediate routing
  */
-export const signIn = async (email: string, password: string): Promise<{ user: FirebaseUser; profile: UserProfile | null }> => {
+export const signIn = async (email: string, password: string): Promise<{ user: FirebaseUser; profile: UserProfile }> => {
   try {
+    // Step 1: Authenticate with Firebase (fast)
     const userCredential = await signInWithEmailAndPassword(auth, email, password);
     const user = userCredential.user;
     
     console.log('🔐 signIn: Firebase auth successful for', email);
     
-    // Fetch profile with retry logic (max 5 retries, 500ms between each)
-    let userProfile: UserProfile | null = null;
-    let retries = 0;
-    const maxRetries = 5;
+    // Step 2: Fetch profile with SINGLE read (no retries for speed)
+    const userProfile = await getUserProfile(user.uid);
     
-    while (!userProfile && retries < maxRetries) {
-      userProfile = await getUserProfile(user.uid);
-      
-      if (userProfile) {
-        console.log('✅ signIn: Profile found:', {
-          email: userProfile.email,
-          role: userProfile.role,
-          active: userProfile.active
-        });
-        break;
-      }
-      
-      retries++;
-      if (retries < maxRetries) {
-        console.log(`⚠️ signIn: Profile not found, retry ${retries}/${maxRetries}...`);
-        await new Promise(resolve => setTimeout(resolve, 500 * retries));
-      }
-    }
-    
-    // If profile still doesn't exist, create it (first login)
-    // BUT: Only create if email doesn't match known staff emails (to preserve roles)
+    // Step 3: Validate profile exists (fail fast)
     if (!userProfile) {
-      console.log('⚠️ signIn: Profile not found after retries, creating new profile...');
-      
-      // Check if this is a staff email - if so, don't auto-create (admin must set role)
+      // Check if this is a staff email - if so, don't auto-create
       const isStaffEmail = email.includes('@joe.com') && 
                            (email.includes('cashier') || email.includes('server') || email.includes('admin'));
       
       if (isStaffEmail) {
-        console.error('❌ signIn: Staff email but no profile found. Profile must be created by admin.');
-        throw new Error('User profile not found. Please contact administrator to create your account.');
+        throw new Error('PROFILE_MISSING');
       }
       
-      // For non-staff emails, create profile with default 'student' role
-      await createUserProfile(
-        user.uid,
-        user.email || email,
-        user.displayName || email.split('@')[0],
-        'student' // Default role
-      );
-      
-      // Wait for Firestore propagation
-      await new Promise(resolve => setTimeout(resolve, 300));
-      userProfile = await getUserProfile(user.uid);
-      
-      if (!userProfile) {
-        throw new Error('Failed to create user profile. Please try again.');
-      }
-    } else {
-      // Profile exists - update last active timestamp
-      await setDoc(doc(db, "users", user.uid), {
-        lastActive: serverTimestamp()
-      }, { merge: true });
+      // For non-staff emails, profile should exist - this is an error
+      throw new Error('PROFILE_MISSING');
     }
     
-    // Final validation - CRITICAL: Profile MUST exist and have valid role
-    if (!userProfile) {
-      throw new Error('User profile could not be loaded. Please contact administrator.');
-    }
-    
-    // CRITICAL: Validate role exists and is valid
+    // Step 4: Validate role exists (fail fast)
     if (!userProfile.role) {
-      console.error('❌ signIn: Profile missing role:', userProfile);
-      throw new Error('User profile is incomplete (missing role). Please contact administrator.');
+      throw new Error('PROFILE_INCOMPLETE');
     }
     
-    // Validate role is one of the allowed roles
+    // Step 5: Validate role is valid
     const validRoles: UserRole[] = ['admin', 'cashier', 'server', 'student'];
     if (!validRoles.includes(userProfile.role)) {
-      console.error('❌ signIn: Invalid role in profile:', userProfile.role);
-      console.error('   Valid roles:', validRoles);
-      throw new Error(`Invalid user role: ${userProfile.role}. Please contact administrator.`);
+      throw new Error('ROLE_DENIED');
     }
     
-    // Validate account is active
+    // Step 6: Validate account is active
     if (!userProfile.active) {
-      throw new Error('Your account has been deactivated. Please contact administrator.');
+      throw new Error('ACCOUNT_DEACTIVATED');
     }
     
-    console.log('✅ signIn: Complete - returning user and profile with validated role:', userProfile.role);
+    // Step 7: Update last active timestamp (async, don't wait)
+    setDoc(doc(db, "users", user.uid), {
+      lastActive: serverTimestamp()
+    }, { merge: true }).catch(err => {
+      console.warn('⚠️ Failed to update lastActive:', err);
+    });
+    
+    console.log('✅ signIn: Complete - returning user and profile:', {
+      email: userProfile.email,
+      role: userProfile.role
+    });
+    
     return { user, profile: userProfile };
   } catch (error: any) {
     console.error("❌ Sign in error:", error);
+    // Re-throw Firebase errors as-is for error mapping
     throw error;
   }
 };

@@ -152,6 +152,12 @@ const App: React.FC = () => {
   };
 
   const handleStartOrdering = async () => {
+    // CRITICAL: Block navigation if auth is still loading
+    if (authLoading) {
+      console.log('⏸️ handleStartOrdering: Auth still loading, blocking navigation');
+      return;
+    }
+
     // Guest mode - create temporary profile in sessionStorage
     const { signInAsGuest } = await import('./services/auth');
     try {
@@ -160,13 +166,12 @@ const App: React.FC = () => {
       console.log('✅ Guest profile created:', guestProfile);
       
       // Profile is now stored in sessionStorage
-      // CRITICAL: Immediately route to HOME for smooth UX
-      // The routing useEffect will verify this is correct when useAuth updates
-      console.log('🔄 Immediately routing to HOME for guest user');
-      setView('HOME');
+      // CRITICAL: Wait for useAuth to detect the guest profile before routing
+      // The routing useEffect will handle navigation once profile is detected
+      console.log('🔄 Guest profile created, waiting for useAuth to update...');
       
       // The useAuth hook will detect the guest profile via polling
-      // and the routing useEffect will verify we're on the correct view
+      // and the routing useEffect will route to HOME automatically
     } catch (error) {
       console.error('❌ Error creating guest profile:', error);
       alert('Failed to start ordering. Please try again.');
@@ -186,19 +191,15 @@ const App: React.FC = () => {
   };
 
   const handleLoginSuccess = async (userProfile: UserProfile) => {
-    // Login success - validate profile and wait for useAuth to update
-    // Routing will be handled by the routing useEffect based on useAuth state (single source of truth)
-    console.log('🎯 handleLoginSuccess called with profile:', {
+    // Login success - IMMEDIATELY route based on role (zero flicker)
+    console.log('🎯 handleLoginSuccess: Profile received:', {
       email: userProfile.email,
-      role: userProfile.role,
-      active: userProfile.active,
-      uid: userProfile.uid
+      role: userProfile.role
     });
     
     // Validate role exists
     if (!userProfile || !userProfile.role) {
       console.error('❌ Invalid profile in handleLoginSuccess:', userProfile);
-      console.error('   Profile data:', JSON.stringify(userProfile, null, 2));
       setView('WELCOME');
       return;
     }
@@ -207,41 +208,25 @@ const App: React.FC = () => {
     const validRoles = ['admin', 'cashier', 'server', 'student'];
     if (!validRoles.includes(userProfile.role)) {
       console.error('❌ Unknown role:', userProfile.role);
-      console.error('   Valid roles:', validRoles);
       setView('WELCOME');
       return;
     }
     
-    // CRITICAL: Map role to expected view for verification
-    const expectedView = 
-      userProfile.role === 'admin' ? 'ADMIN' :
-      userProfile.role === 'cashier' ? 'CASHIER' :
-      userProfile.role === 'server' ? 'SERVING_COUNTER' :
-      userProfile.role === 'student' ? 'HOME' :
-      'WELCOME';
+    // IMMEDIATE routing based on role (zero flicker)
+    const routeMap: Record<string, ViewState> = {
+      'admin': 'ADMIN',
+      'cashier': 'CASHIER',
+      'server': 'SERVING_COUNTER',
+      'student': 'HOME'
+    };
     
-    console.log('✅ handleLoginSuccess: Profile validated');
-    console.log('   Role:', userProfile.role);
-    console.log('   Expected view:', expectedView);
-    console.log('   Waiting for useAuth to update and routing useEffect to route...');
+    const targetView = routeMap[userProfile.role] || 'WELCOME';
     
-    // Close login view - routing useEffect will handle navigation based on useAuth state
-    // The useAuth hook will update when onAuthStateChange fires after signIn completes
-    // This ensures single source of truth - routing always uses useAuth profile/role
-    setView('WELCOME'); // Temporary - routing useEffect will immediately correct this
+    console.log('✅ handleLoginSuccess: Routing immediately to', targetView, 'for role', userProfile.role);
     
-    // Wait a moment and verify routing happened correctly
-    setTimeout(() => {
-      console.log('🔍 handleLoginSuccess: Post-login verification');
-      console.log('   Current view:', view);
-      console.log('   Expected view:', expectedView);
-      console.log('   useAuth role:', role);
-      console.log('   useAuth profile role:', profile?.role);
-      if (view !== expectedView && role === userProfile.role) {
-        console.warn('⚠️ handleLoginSuccess: View not corrected by routing useEffect, forcing correction');
-        setView(expectedView);
-      }
-    }, 1000);
+    // Route immediately - useAuth will catch up via onAuthStateChange
+    // This ensures instant perceived performance
+    setView(targetView);
   };
 
   const handleLogout = async () => {
@@ -320,7 +305,7 @@ const App: React.FC = () => {
   // Each portal view is protected - only accessible to users with matching role
   switch (view) {
     case 'WELCOME':
-      return <WelcomeView onStart={handleStartOrdering} onStaffLogin={navigateToLogin} />;
+      return <WelcomeView onStart={handleStartOrdering} onStaffLogin={navigateToLogin} disabled={authLoading} />;
     case 'LOGIN':
       return <LoginView onSuccess={handleLoginSuccess} onBack={() => setView('WELCOME')} />;
     case 'HOME':

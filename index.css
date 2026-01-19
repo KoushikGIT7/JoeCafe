@@ -7,6 +7,32 @@ body {
   background-color: #FAFAFA;
   color: #111827;
   -webkit-tap-highlight-color: transparent;
+  font-size: clamp(16px, 4vw, 18px); /* Mobile-first base font */
+}
+
+/* Mobile-first button styles */
+button {
+  min-height: 48px; /* Minimum touch target */
+  font-size: clamp(16px, 4vw, 18px); /* Responsive font size */
+}
+
+/* Mobile-first icon sizes */
+svg {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+/* Responsive headings */
+h1 {
+  font-size: clamp(28px, 6vw, 32px);
+}
+
+h2 {
+  font-size: clamp(22px, 5vw, 26px);
+}
+
+h3 {
+  font-size: clamp(18px, 4vw, 22px);
 }
 
 .hide-scrollbar::-webkit-scrollbar {
