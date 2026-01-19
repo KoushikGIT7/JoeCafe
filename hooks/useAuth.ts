@@ -203,27 +203,31 @@ export const useAuth = (): UseAuthReturn => {
       }
     });
 
+    // Listen for guest profile creation events (instant detection)
+    const handleGuestProfileCreated = (event: CustomEvent) => {
+      if (!isMountedRef.current) return;
+      const guestProfile = event.detail as UserProfile;
+      console.log('✅ useAuth: Guest profile detected via event:', guestProfile);
+      setUser(null);
+      setProfile(guestProfile);
+      setLoading(false);
+      profileRef.current = guestProfile;
+    };
+    
+    window.addEventListener('guestProfileCreated', handleGuestProfileCreated as EventListener);
+
     // Poll for guest profile changes (storage events only fire across tabs)
     // This handles guest sign-in AND logout in the same tab
-    let pollCount = 0;
-    const maxPolls = 50; // Poll for 5 seconds (50 * 100ms)
-    const pollInterval = setInterval(() => {
+    // Also checks immediately on mount
+    const checkAndUpdateGuestProfile = () => {
       if (!isMountedRef.current) return;
-      pollCount++;
-      
-      // Stop polling after max attempts
-      if (pollCount > maxPolls) {
-        clearInterval(pollInterval);
-        return;
-      }
-
       const guestProfile = checkGuestProfile();
       
       // Handle guest profile changes (sign-in or logout)
       if (guestProfile) {
         // Guest profile exists - set it if different
         if (profileRef.current?.uid !== guestProfile.uid) {
-          console.log('✅ useAuth: Guest profile detected via polling:', guestProfile);
+          console.log('✅ useAuth: Guest profile detected:', guestProfile);
           setUser(null);
           setProfile(guestProfile);
           setLoading(false);
@@ -241,12 +245,32 @@ export const useAuth = (): UseAuthReturn => {
           profileRef.current = null;
         }
       }
+    };
+    
+    // Check immediately (for instant detection)
+    checkAndUpdateGuestProfile();
+    
+    // Then poll periodically (for cross-tab sync)
+    let pollCount = 0;
+    const maxPolls = 50; // Poll for 5 seconds (50 * 100ms)
+    const pollInterval = setInterval(() => {
+      if (!isMountedRef.current) return;
+      pollCount++;
+      
+      // Stop polling after max attempts
+      if (pollCount > maxPolls) {
+        clearInterval(pollInterval);
+        return;
+      }
+
+      checkAndUpdateGuestProfile();
     }, 100); // Check every 100ms
 
     return () => {
       isMountedRef.current = false;
       unsubscribe();
       clearInterval(pollInterval);
+      window.removeEventListener('guestProfileCreated', handleGuestProfileCreated as EventListener);
     };
   }, []); // Empty dependency array - run only once
 

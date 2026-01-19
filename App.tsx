@@ -69,6 +69,30 @@ const App: React.FC = () => {
       setView('HOME');
       return;
     }
+    
+    // SPECIAL CASE: If we're on HOME view but no profile yet, check for guest profile in sessionStorage
+    // This handles the case where handleStartOrdering routed immediately but useAuth hasn't detected it yet
+    // CRITICAL: This must run BEFORE the else block to prevent redirecting HOME → WELCOME
+    if (view === 'HOME' && !profile) {
+      // Check sessionStorage directly for guest profile (even if authLoading)
+      if (typeof window !== 'undefined') {
+        try {
+          const guestData = sessionStorage.getItem('joe_guest_profile');
+          if (guestData) {
+            const guestProfile = JSON.parse(guestData) as UserProfile;
+            if (guestProfile && guestProfile.role === 'student') {
+              console.log('🔄 Routing useEffect: Guest profile found in sessionStorage, keeping HOME view');
+              console.log('   useAuth will detect profile via event listener soon');
+              // Profile will be detected by useAuth soon via event listener, keep HOME view
+              // Don't redirect to WELCOME even though profile is null
+              return;
+            }
+          }
+        } catch (e) {
+          // Invalid guest data, continue with normal routing
+        }
+      }
+    }
 
     // CRITICAL: User must have BOTH profile AND role before routing to portals
     // This ensures role is always resolved from Firestore (single source of truth)
@@ -166,12 +190,27 @@ const App: React.FC = () => {
       console.log('✅ Guest profile created:', guestProfile);
       
       // Profile is now stored in sessionStorage
-      // CRITICAL: Wait for useAuth to detect the guest profile before routing
-      // The routing useEffect will handle navigation once profile is detected
-      console.log('🔄 Guest profile created, waiting for useAuth to update...');
+      // CRITICAL: Route IMMEDIATELY to HOME (don't wait for polling)
+      // We know it's a student role, so routing is safe
+      // The routing useEffect will verify this is correct when useAuth updates
+      console.log('🔄 Routing immediately to HOME for guest user');
+      setView('HOME');
       
-      // The useAuth hook will detect the guest profile via polling
-      // and the routing useEffect will route to HOME automatically
+      // Trigger a storage event to notify useAuth immediately (faster than polling)
+      // This ensures useAuth detects the profile quickly
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new StorageEvent('storage', {
+          key: 'joe_guest_profile',
+          newValue: JSON.stringify(guestProfile),
+          storageArea: sessionStorage
+        }));
+      }
+      
+      // Also trigger a custom event for same-tab detection (polling handles this, but this is faster)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('guestProfileCreated', { detail: guestProfile }));
+      }
+      
     } catch (error) {
       console.error('❌ Error creating guest profile:', error);
       alert('Failed to start ordering. Please try again.');
