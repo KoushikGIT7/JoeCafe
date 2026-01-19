@@ -19,6 +19,8 @@ import {
 } from '../../services/firestore-db';
 import { CATEGORIES } from '../../constants';
 import Logo from '../../components/Logo';
+import { offlineDetector } from '../../utils/offlineDetector';
+import SyncStatus from '../../components/SyncStatus';
 
 const COLORS = ['#0F9D58', '#34D399', '#FBBF24', '#6B7280', '#EF4444'];
 
@@ -54,14 +56,30 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
 
   useEffect(() => {
     const unsubs = [
-      listenToAllOrders(setOrders),
-      listenToMenu(setMenuItems),
-      listenToAllUsers(setUsers),
-      listenToSettings(setSettings),
-      listenToInventory(setInventory)
+      listenToAllOrders((data) => {
+        setOrders(data);
+        offlineDetector.recordPing();
+      }),
+      listenToMenu((data) => {
+        setMenuItems(data);
+        offlineDetector.recordPing();
+      }),
+      listenToAllUsers((data) => {
+        setUsers(data);
+        offlineDetector.recordPing();
+      }),
+      listenToSettings((data) => {
+        setSettings(data);
+        offlineDetector.recordPing();
+      }),
+      listenToInventory((data) => {
+        setInventory(data);
+        offlineDetector.recordPing();
+      })
     ];
     return () => unsubs.forEach(fn => fn());
   }, []);
+
 
   const stats = useMemo(() => {
     const today = new Date();
@@ -157,6 +175,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
       } else {
         await addMenuItem(menuForm);
       }
+      offlineDetector.recordPing();
       setShowMenuModal(false);
       setEditingItem(null);
       setMenuForm({ name: '', price: 0, costPrice: 0, category: 'Breakfast', imageUrl: '', active: true });
@@ -172,6 +191,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
       await updateInventoryItem(selectedInventoryItem.itemId, {
         openingStock: selectedInventoryItem.openingStock + restockAmount
       });
+      offlineDetector.recordPing();
       setShowRestockModal(false);
       setSelectedInventoryItem(null);
       setRestockAmount(50);
@@ -429,53 +449,91 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="bg-gray-50 text-[10px] font-black text-textSecondary uppercase tracking-widest">
-            <tr>
-              <th className="px-10 py-6">Staff Profile</th>
-              <th className="px-10 py-6">Role / Level</th>
-              <th className="px-10 py-6">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {users.map(u => (
-              <tr key={u.uid} className="hover:bg-gray-50/50 transition-colors">
-                <td className="px-10 py-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-primary/5 text-primary flex items-center justify-center font-black text-lg">{u.name[0]}</div>
-                    <div>
-                      <p className="font-bold text-textMain">{u.name}</p>
-                      <p className="text-[10px] text-textSecondary lowercase tracking-tight">{u.email}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-10 py-6">
-                  <select 
-                    value={u.role} 
-                    onChange={(e) => updateUserRole(u.uid, e.target.value as any)}
-                    className="text-xs font-black uppercase px-4 py-2 rounded-xl bg-white border border-black/5 focus:ring-primary outline-none"
-                  >
-                    <option value="student">Student</option>
-                    <option value="cashier">Cashier</option>
-                    <option value="server">Server</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                </td>
-                <td className="px-10 py-6">
-                  <button 
-                    onClick={() => toggleUserStatus(u.uid, !u.active)}
-                    className={`flex items-center gap-2 text-[10px] font-black uppercase px-4 py-2 rounded-full border transition-all ${
-                      u.active ? 'bg-success/5 border-success/20 text-success' : 'bg-error/5 border-error/20 text-error'
-                    }`}
-                  >
-                    <div className={`w-1.5 h-1.5 rounded-full ${u.active ? 'bg-success animate-pulse' : 'bg-error'}`} />
-                    {u.active ? 'Active' : 'Revoked'}
-                  </button>
-                </td>
+        {users.length === 0 ? (
+          <div className="p-20 text-center">
+            <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mx-auto border border-black/5 mb-6">
+              <UsersIcon className="w-8 h-8 text-textSecondary/20" />
+            </div>
+            <div className="space-y-1">
+              <p className="font-black text-textMain uppercase text-xs tracking-widest">No Team Members</p>
+              <p className="text-[10px] text-textSecondary font-bold">No users found in the system.</p>
+            </div>
+          </div>
+        ) : (
+          <table className="w-full text-left">
+            <thead className="bg-gray-50 text-[10px] font-black text-textSecondary uppercase tracking-widest">
+              <tr>
+                <th className="px-10 py-6">Staff Profile</th>
+                <th className="px-10 py-6">Role / Level</th>
+                <th className="px-10 py-6">Status</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {users.map(u => {
+                // Safety checks for user properties
+                const userName = u.name || 'Unknown';
+                const userEmail = u.email || 'No email';
+                const userRole = u.role || 'student';
+                const userActive = u.active ?? true;
+                
+                return (
+                  <tr key={u.uid} className="hover:bg-gray-50/50 transition-colors">
+                    <td className="px-10 py-6">
+                      <div className="flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-2xl bg-primary/5 text-primary flex items-center justify-center font-black text-lg">
+                          {userName[0]?.toUpperCase() || 'U'}
+                        </div>
+                        <div>
+                          <p className="font-bold text-textMain">{userName}</p>
+                          <p className="text-[10px] text-textSecondary lowercase tracking-tight">{userEmail}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-10 py-6">
+                      <select 
+                        value={userRole} 
+                        onChange={(e) => {
+                          try {
+                            updateUserRole(u.uid, e.target.value as any);
+                            offlineDetector.recordPing();
+                          } catch (error) {
+                            console.error('Error updating user role:', error);
+                            alert('Failed to update user role. Please try again.');
+                          }
+                        }}
+                        className="text-xs font-black uppercase px-4 py-2 rounded-xl bg-white border border-black/5 focus:ring-primary outline-none"
+                      >
+                        <option value="student">Student</option>
+                        <option value="cashier">Cashier</option>
+                        <option value="server">Server</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </td>
+                    <td className="px-10 py-6">
+                      <button 
+                        onClick={() => {
+                          try {
+                            toggleUserStatus(u.uid, !userActive);
+                            offlineDetector.recordPing();
+                          } catch (error) {
+                            console.error('Error toggling user status:', error);
+                            alert('Failed to update user status. Please try again.');
+                          }
+                        }}
+                        className={`flex items-center gap-2 text-[10px] font-black uppercase px-4 py-2 rounded-full border transition-all ${
+                          userActive ? 'bg-success/5 border-success/20 text-success' : 'bg-error/5 border-error/20 text-error'
+                        }`}
+                      >
+                        <div className={`w-1.5 h-1.5 rounded-full ${userActive ? 'bg-success animate-pulse' : 'bg-error'}`} />
+                        {userActive ? 'Active' : 'Revoked'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
@@ -536,7 +594,16 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button 
-                    onClick={() => confirm("Delete this item?") && deleteMenuItem(item.id)}
+                    onClick={() => {
+                      if (confirm("Delete this item?")) {
+                        try {
+                          deleteMenuItem(item.id);
+                          offlineDetector.recordPing();
+                        } catch (error) {
+                          alert('Failed to delete item. Please try again.');
+                        }
+                      }
+                    }}
                     className="p-2 bg-gray-50 text-textSecondary rounded-lg hover:bg-error/10 hover:text-error transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -693,6 +760,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
                     const currentValue = settings[item.id as keyof SystemSettings] as boolean;
                     try {
                       await updateSettings({ [item.id]: !currentValue });
+                      offlineDetector.recordPing();
                     } catch (err) {
                       console.error('Failed to update setting:', err);
                       alert('Failed to update setting. Please try again.');
@@ -737,6 +805,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
                       onChange={e => {
                         const value = parseFloat(e.target.value) || 0;
                         updateSettings({ taxRate: Math.max(0, Math.min(100, value)) });
+                        offlineDetector.recordPing();
                       }}
                       className="w-full bg-gray-50 border-none rounded-2xl py-4 pl-12 pr-4 font-bold text-sm focus:ring-2 focus:ring-primary/20 transition-all outline-none"
                     />
@@ -754,6 +823,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
                       onChange={e => {
                         const value = parseFloat(e.target.value) || 0;
                         updateSettings({ minOrderValue: Math.max(0, value) });
+                        offlineDetector.recordPing();
                       }}
                       className="w-full bg-gray-50 border-none rounded-2xl py-4 pl-12 pr-4 font-bold text-sm focus:ring-2 focus:ring-primary/20 transition-all outline-none"
                     />
@@ -780,7 +850,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
                    max="200" 
                    step="5"
                    value={settings?.peakHourThreshold ?? 50}
-                   onChange={e => updateSettings({ peakHourThreshold: parseInt(e.target.value) })}
+                   onChange={e => {
+                     updateSettings({ peakHourThreshold: parseInt(e.target.value) });
+                     offlineDetector.recordPing();
+                   }}
                    className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary transition-all"
                  />
                </div>
@@ -795,8 +868,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
           <div className="relative group">
             <textarea 
               value={settings?.announcement || ''} 
-              onChange={e => updateSettings({ announcement: e.target.value })} 
-              className="w-full bg-gray-50 border-none rounded-[2.5rem] p-8 font-bold text-sm h-36 outline-none focus:ring-2 focus:ring-primary/20 resize-none transition-all shadow-inner" 
+              onChange={e => {
+                updateSettings({ announcement: e.target.value });
+                offlineDetector.recordPing();
+              }}
+              className="w-full bg-gray-50 border-none rounded-[2.5rem] p-8 font-bold text-sm h-36 outline-none focus:ring-2 focus:ring-primary/20 resize-none transition-all shadow-inner"
               placeholder="Type message for all active node headers..." 
             />
           </div>
@@ -833,6 +909,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
             <h1 className="text-xl sm:text-2xl font-black text-textMain tracking-tighter uppercase truncate">{activeTab}</h1>
           </div>
           <div className="flex items-center gap-4 sm:gap-8">
+            <SyncStatus showLabel={true} />
             <div className="hidden sm:flex items-center gap-2 px-4 py-2 bg-success/5 text-success rounded-full text-[10px] font-black uppercase tracking-widest border border-success/10">
               <div className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
               Node Active

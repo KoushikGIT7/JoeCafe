@@ -20,29 +20,53 @@ const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onBack }) => {
     setLoading(true);
     setError('');
     
+    // Add timeout to prevent infinite loading (10 seconds max)
+    const timeoutId = setTimeout(() => {
+      if (loading) {
+        setError('Login is taking too long. Please check your connection and try again.');
+        setLoading(false);
+      }
+    }, 10000);
+    
     try {
-      // Sign in with Firebase
-      const firebaseUser = await signIn(email, password);
+      console.log('🔐 LoginView: Attempting sign in for', email);
       
-      // Get user profile from Firestore
-      const userProfile = await getUserProfile(firebaseUser.uid);
+      // Sign in with Firebase - now returns both user and profile
+      const { user: firebaseUser, profile: userProfile } = await signIn(email, password);
       
+      clearTimeout(timeoutId);
+      
+      // Profile is now guaranteed to exist from signIn
       if (!userProfile) {
-        throw new Error('User profile not found. Please contact administrator.');
+        throw new Error('Failed to load user profile. Please try again.');
       }
       
+      // Validate profile has required fields
+      if (!userProfile.role) {
+        console.error('❌ LoginView: Profile missing role:', userProfile);
+        throw new Error('User profile is incomplete (missing role). Please contact administrator.');
+      }
+      
+      // Check active status - deactivated users cannot login
       if (!userProfile.active) {
         throw new Error('Your account has been deactivated. Please contact administrator.');
       }
       
-      // Check if user has required role
-      if (!['admin', 'server', 'cashier'].includes(userProfile.role)) {
-        throw new Error('Access denied. This portal is for staff members only.');
-      }
+      // Log successful login for debugging
+      console.log('✅ LoginView: Login successful:', {
+        email: userProfile.email,
+        role: userProfile.role,
+        active: userProfile.active,
+        uid: userProfile.uid
+      });
       
+      // All roles allowed through - routing will handle portal access
+      // handleLoginSuccess will route immediately based on role
       onSuccess(userProfile);
+      setLoading(false);
     } catch (err: any) {
-      console.error('Login error:', err);
+      clearTimeout(timeoutId);
+      console.error('❌ LoginView: Login error:', err);
       setError(err.message || 'Invalid credentials. Please try again.');
       setLoading(false);
     }

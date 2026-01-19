@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronLeft, CreditCard, Smartphone, Landmark, Banknote, ShieldCheck, Loader2, CheckCircle2, Clock } from 'lucide-react';
 import { UserProfile, CartItem } from '../../types';
-import { createOrder, listenToOrder } from '../../services/firestore-db';
+import { createOrder, listenToOrder, getOrder } from '../../services/firestore-db';
 
 interface PaymentViewProps {
   profile: UserProfile;
@@ -167,13 +167,10 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
       if (!orderId) return;
       console.log('🔄 Manual check triggered for order:', orderId);
       
-      // Check order from Firestore
-      const { getDoc, doc } = await import('firebase/firestore');
-      const { db } = await import('../../firebase');
+      // Check order from Firestore using service function
       try {
-        const orderDoc = await getDoc(doc(db, 'orders', orderId));
-        if (orderDoc.exists()) {
-          const order = orderDoc.data();
+        const order = await getOrder(orderId);
+        if (order) {
           console.log('📋 Manual check result:', {
             orderFound: true,
             paymentStatus: order.paymentStatus,

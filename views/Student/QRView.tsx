@@ -5,6 +5,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { listenToOrder } from '../../services/firestore-db';
 import { Order } from '../../types';
 import { generateQRPayload } from '../../services/qr';
+import SyncStatus from '../../components/SyncStatus';
 
 interface QRViewProps {
   orderId: string;
@@ -32,16 +33,28 @@ const QRView: React.FC<QRViewProps> = ({ orderId, onBack }) => {
       
       // Generate QR only once when order is first loaded and payment is successful
       if (data && data.paymentStatus === 'SUCCESS' && data.qrStatus === 'ACTIVE' && !qrGeneratedRef.current) {
-        try {
-          console.log('🎨 QRView: Generating QR code for order:', data.id);
-          const qr = generateQRPayload(data);
-          setQrString(qr);
-          qrGeneratedRef.current = true; // Mark as generated to prevent regeneration
-          console.log('✅ QRView: QR code generated successfully');
-        } catch (err) {
-          console.error('❌ QRView: QR generation failed:', err);
-          setQrString(null);
-        }
+        (async () => {
+          try {
+            console.log('🎨 QRView: Generating QR code for order:', data.id);
+            const qr = await generateQRPayload(data);
+            setQrString(qr);
+            qrGeneratedRef.current = true; // Mark as generated to prevent regeneration
+            console.log('✅ QRView: QR code generated successfully');
+          } catch (err) {
+            console.error('❌ QRView: QR generation failed:', err);
+            // Fallback to sync version for backward compatibility
+            try {
+              const { generateQRPayloadSync } = await import('../../services/qr');
+              const qr = generateQRPayloadSync(data);
+              setQrString(qr);
+              qrGeneratedRef.current = true;
+              console.log('✅ QRView: QR code generated using fallback method');
+            } catch (fallbackErr) {
+              console.error('❌ QRView: Fallback QR generation also failed:', fallbackErr);
+              setQrString(null);
+            }
+          }
+        })();
       } else if (data && (data.paymentStatus !== 'SUCCESS' || data.qrStatus !== 'ACTIVE')) {
         console.log('⚠️ QRView: Order not ready for QR - Payment:', data.paymentStatus, 'QR:', data.qrStatus);
         setQrString(null);
@@ -94,7 +107,10 @@ const QRView: React.FC<QRViewProps> = ({ orderId, onBack }) => {
           <button onClick={onBack} className="p-2 -ml-2 text-textMain"><ChevronLeft className="w-6 h-6" /></button>
           <h2 className="text-xl font-bold text-textMain">Meal Token</h2>
         </div>
-        <button className="p-2 text-textSecondary"><Share2 className="w-5 h-5" /></button>
+        <div className="flex items-center gap-2">
+          <SyncStatus showLabel={false} />
+          <button className="p-2 text-textSecondary"><Share2 className="w-5 h-5" /></button>
+        </div>
       </div>
 
       <div className="flex-1 flex flex-col p-6 items-center overflow-y-auto min-h-0">

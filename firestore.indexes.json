@@ -5,20 +5,6 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
-          "fieldPath": "orderStatus",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "orders",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
           "fieldPath": "paymentType",
           "order": "ASCENDING"
         },
@@ -37,47 +23,19 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "pendingItems",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "createdAt",
+          "fieldPath": "orderStatus",
           "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "inventory",
-      "queryScope": "COLLECTION",
-      "fields": [
+        },
         {
-          "fieldPath": "available",
+          "fieldPath": "paymentStatus",
           "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "serveLogs",
-      "queryScope": "COLLECTION",
-      "fields": [
+        },
         {
-          "fieldPath": "servedAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "scanLogs",
-      "queryScope": "COLLECTION",
-      "fields": [
+          "fieldPath": "qrStatus",
+          "order": "ASCENDING"
+        },
         {
-          "fieldPath": "scanTime",
+          "fieldPath": "scannedAt",
           "order": "DESCENDING"
         }
       ]

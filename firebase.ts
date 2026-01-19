@@ -1,8 +1,7 @@
 // Firebase Configuration
 import { initializeApp, getApps, FirebaseApp } from "firebase/app";
 import { getAuth, Auth } from "firebase/auth";
-import { getFirestore, Firestore } from "firebase/firestore";
-import { getAnalytics, Analytics } from "firebase/analytics";
+import { initializeFirestore, getFirestore, Firestore, persistentLocalCache } from "firebase/firestore";
 
 // Firebase configuration - load from environment variables or use defaults
 const firebaseConfig = {
@@ -25,17 +24,41 @@ if (getApps().length === 0) {
 
 // Initialize Firebase services
 export const auth: Auth = getAuth(app);
-export const db: Firestore = getFirestore(app);
 
-// Initialize Analytics (only in browser)
-let analytics: Analytics | null = null;
+// Initialize Firestore with persistent local cache (future-safe, replaces deprecated enableIndexedDbPersistence)
+// This enables offline persistence and queue writes when network is unavailable
+let db: Firestore;
 if (typeof window !== 'undefined') {
   try {
-    analytics = getAnalytics(app);
-  } catch (e) {
-    console.warn('Analytics initialization failed:', e);
+    // Use initializeFirestore with persistentLocalCache for offline support
+    db = initializeFirestore(app, {
+      cache: persistentLocalCache()
+    });
+  } catch (error: any) {
+    // Fallback to default Firestore if initialization fails (e.g., multiple tabs)
+    if (error.code === 'failed-precondition') {
+      db = getFirestore(app);
+    } else {
+      throw error;
+    }
   }
+} else {
+  // Server-side rendering: use default Firestore without persistence
+  db = getFirestore(app);
 }
+
+export { db };
+
+// Analytics - Completely disabled to prevent ad blocker conflicts
+// Analytics is optional and not critical for app functionality
+// Re-enable in production if needed by uncommenting the code below
+let analytics: any = null;
+
+// Analytics initialization disabled to prevent ERR_BLOCKED_BY_CLIENT errors
+// If you need Analytics, enable it only in production builds:
+// if (typeof window !== 'undefined' && firebaseConfig.measurementId && import.meta.env.PROD) {
+//   // Analytics initialization code here
+// }
 
 export { analytics };
 export default app;

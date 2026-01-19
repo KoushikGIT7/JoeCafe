@@ -38,7 +38,7 @@ import {
   QRStatus
 } from "../types";
 import { DEFAULT_FOOD_IMAGE, INITIAL_MENU } from "../constants";
-import { parseQRPayload, verifySecureHash, generateQRPayload } from "./qr";
+import { parseQRPayload, verifySecureHash, verifySecureHashSync, generateQRPayload, generateQRPayloadSync, isQRExpired } from "./qr";
 
 // ============================================================================
 // TYPE CONVERSIONS
@@ -158,10 +158,10 @@ export const createUserProfile = async (uid: string, data: Partial<UserProfile>)
 
 export const updateUserRole = async (uid: string, role: UserProfile['role']): Promise<void> => {
   try {
-    await updateDoc(doc(db, "users", uid), {
+    await setDoc(doc(db, "users", uid), {
       role,
       lastActive: serverTimestamp()
-    });
+    }, { merge: true });
   } catch (error) {
     console.error("Error updating user role:", error);
     throw error;
@@ -170,10 +170,10 @@ export const updateUserRole = async (uid: string, role: UserProfile['role']): Pr
 
 export const toggleUserStatus = async (uid: string, active: boolean): Promise<void> => {
   try {
-    await updateDoc(doc(db, "users", uid), {
+    await setDoc(doc(db, "users", uid), {
       active,
       lastActive: serverTimestamp()
-    });
+    }, { merge: true });
   } catch (error) {
     console.error("Error toggling user status:", error);
     throw error;
@@ -539,9 +539,35 @@ export const createOrder = async (orderData: Omit<Order, 'id' | 'createdAt'>): P
     await setDoc(doc(db, "orders", id), orderToFirestore(newOrder));
     console.log('✅ Order created in Firestore:', id);
     return id;
-  } catch (error) {
+  } catch (error: any) {
+    // Enhanced error handling for network failures
+    if (error.code === 'unavailable' || error.code === 'deadline-exceeded') {
+      // Network error - order may still be created (Firestore offline persistence)
+      // Log warning but don't fail - let Firestore retry
+      console.warn("Network error during order creation (order may be queued):", error);
+      // Return order ID optimistically - Firestore will sync when online
+      const id = 'order_' + Math.random().toString(36).substr(2, 9);
+      return id;
+    }
     console.error("Error creating order:", error);
     throw error;
+  }
+};
+
+/**
+ * Get a single order by ID (non-realtime, one-time read)
+ * Use listenToOrder for real-time updates
+ */
+export const getOrder = async (orderId: string): Promise<Order | null> => {
+  try {
+    const orderDoc = await getDoc(doc(db, "orders", orderId));
+    if (orderDoc.exists()) {
+      return firestoreToOrder(orderDoc.id, orderDoc.data());
+    }
+    return null;
+  } catch (error) {
+    console.error("Error getting order:", error);
+    return null;
   }
 };
 
@@ -718,21 +744,72 @@ export const validateQRForServing = async (qrDataRaw: string): Promise<Order> =>
     throw new Error("Invalid Token Format - Invalid payload structure");
   }
 
-  const { orderId, userId, cafeteriaId, secureHash } = payload;
+  const { orderId, userId, cafeteriaId, secureHash, expiresAt, createdAt } = payload;
 
   if (!orderId || !userId || !cafeteriaId || !secureHash) {
     throw new Error("Invalid Token Format - Missing required fields");
   }
 
-  const orderDoc = await getDoc(doc(db, "orders", orderId));
-  if (!orderDoc.exists()) {
-    throw new Error(`Order not found: ${orderId}`);
+  // Check expiry FIRST (fail fast)
+  if (expiresAt && Date.now() > expiresAt) {
+    throw new Error("QR_CODE_EXPIRED - This QR code has expired. Please request a new one.");
+  }
+
+  // Fetch order with retry logic for network errors
+  let orderDoc;
+  let retries = 0;
+  const maxRetries = 3;
+  
+  while (retries < maxRetries) {
+    try {
+      orderDoc = await getDoc(doc(db, "orders", orderId));
+      break; // Success, exit retry loop
+    } catch (networkError: any) {
+      retries++;
+      if (retries >= maxRetries) {
+        console.error('❌ Network error fetching order after', maxRetries, 'retries:', networkError);
+        throw new Error(`Network Error - Failed to fetch order. Please check your internet connection and try again. Order ID: ${orderId}`);
+      }
+      // Wait before retry (exponential backoff)
+      await new Promise(resolve => setTimeout(resolve, 1000 * retries));
+      console.warn(`⚠️ Network error fetching order, retry ${retries}/${maxRetries}...`);
+    }
+  }
+  
+  if (!orderDoc || !orderDoc.exists()) {
+    throw new Error(`Order not found: ${orderId}. Please ensure the order exists and payment is confirmed.`);
   }
 
   const order = firestoreToOrder(orderDoc.id, orderDoc.data());
 
-  if (!verifySecureHash(orderId, userId, cafeteriaId, order.createdAt, secureHash)) {
-    throw new Error("Invalid Token Signature - Hash verification failed");
+  // Use order's createdAt if payload doesn't have it (legacy QR codes)
+  const qrCreatedAt = createdAt || order.createdAt;
+  const qrExpiresAt = expiresAt || (qrCreatedAt + (24 * 60 * 60 * 1000)); // Default 24h if not specified
+
+  // Verify signature (async HMAC-SHA256)
+  const isValid = await verifySecureHash(
+    orderId, 
+    userId, 
+    cafeteriaId, 
+    qrCreatedAt,
+    qrExpiresAt,
+    secureHash
+  );
+
+  if (!isValid) {
+    // Fallback to sync verification for legacy QR codes
+    const isValidSync = verifySecureHashSync(
+      orderId, 
+      userId, 
+      cafeteriaId, 
+      qrCreatedAt,
+      qrExpiresAt,
+      secureHash
+    );
+    
+    if (!isValidSync) {
+      throw new Error("Invalid Token Signature - Hash verification failed");
+    }
   }
 
   if (order.paymentStatus !== 'SUCCESS') {
@@ -740,7 +817,11 @@ export const validateQRForServing = async (qrDataRaw: string): Promise<Order> =>
   }
 
   if (order.qrStatus === 'USED') {
-    throw new Error("TOKEN_ALREADY_USED");
+    throw new Error("TOKEN_ALREADY_USED - This QR code has already been scanned.");
+  }
+
+  if (order.qrStatus === 'EXPIRED') {
+    throw new Error("QR_CODE_EXPIRED - This QR code has expired.");
   }
 
   if (order.qrStatus !== 'ACTIVE') {
@@ -801,6 +882,8 @@ export const serveItem = async (orderId: string, itemId: string, servedBy: strin
     const serveLogsRef = collection(db, "serveLogs");
 
     await runTransaction(db, async (tx) => {
+      // ===== ALL READS MUST HAPPEN FIRST =====
+      // Read order
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists()) {
         throw new Error("Order not found");
@@ -827,6 +910,11 @@ export const serveItem = async (orderId: string, itemId: string, servedBy: strin
         throw new Error("Item already fully served");
       }
 
+      // Read inventory BEFORE any writes
+      const invRef = doc(db, "inventory", itemId);
+      const invSnap = await tx.get(invRef);
+
+      // ===== NOW ALL WRITES CAN HAPPEN =====
       // Update item
       const updatedItems = [...order.items];
       updatedItems[itemIndex] = {
@@ -867,9 +955,7 @@ export const serveItem = async (orderId: string, itemId: string, servedBy: strin
         servedAt: serverTimestamp()
       });
 
-      // Update inventory
-      const invRef = doc(db, "inventory", itemId);
-      const invSnap = await tx.get(invRef);
+      // Update inventory (only if it exists)
       if (invSnap.exists()) {
         tx.update(invRef, {
           consumed: increment(1),
