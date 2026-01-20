@@ -40,6 +40,19 @@ const App: React.FC = () => {
     });
   }, []);
 
+  // Splash screen should only appear on FIRST app visit (per device)
+  useEffect(() => {
+    try {
+      const hasSeenSplash = window.localStorage.getItem('joe_has_seen_splash');
+      if (hasSeenSplash === 'true') {
+        setShowSplash(false);
+      }
+    } catch (e) {
+      // If localStorage is unavailable, fall back to showing splash once per load
+      console.warn('Splash first-visit flag read failed:', e);
+    }
+  }, []);
+
   // Cross-session QR recovery for logged-in students
   useEffect(() => {
     if (authLoading) return;
@@ -117,6 +130,11 @@ const App: React.FC = () => {
 
   // Handle splash screen completion
   const handleSplashFinish = () => {
+    try {
+      window.localStorage.setItem('joe_has_seen_splash', 'true');
+    } catch (e) {
+      console.warn('Splash first-visit flag write failed:', e);
+    }
     setShowSplash(false);
   };
 
