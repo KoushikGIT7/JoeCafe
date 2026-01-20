@@ -38,17 +38,12 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
   useEffect(() => {
     if (profile?.uid) {
       const unsubMain = listenToUserOrders(profile.uid, (orders) => {
-        setMyOrders(orders);
-      });
+        const sorted = [...orders].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setMyOrders(sorted);
 
-      // Listen for rejected/cancelled to show banner and ensure removal
-      const rejectedQuery = query(
-        collection(db, 'orders'),
-        where('userId', '==', profile.uid),
-        where('paymentStatus', '==', 'REJECTED')
-      );
-      const unsubRejected = onSnapshot(rejectedQuery, (snap: any) => {
-        if (!snap.empty) {
+        // Show reject banner if any rejected/cancelled visible in snapshot
+        const hasRejected = orders.some(o => o.paymentStatus === 'REJECTED' || o.orderStatus === 'CANCELLED');
+        if (hasRejected) {
           setShowRejectNotice(true);
           setTimeout(() => setShowRejectNotice(false), 3000);
         }
@@ -56,7 +51,6 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
 
       return () => {
         unsubMain();
-        unsubRejected();
       };
     }
   }, [profile?.uid]);

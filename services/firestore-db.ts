@@ -626,8 +626,7 @@ export const listenToUserOrders = (userId: string, callback: (orders: Order[]) =
     query(
       collection(db, "orders"),
       where("userId", "==", userId),
-      where("paymentStatus", "in", ["SUCCESS", "PENDING"]),
-      orderBy("createdAt", "desc")
+      where("paymentStatus", "in", ["SUCCESS", "PENDING"])
     ),
     (snapshot) => {
       const orders = snapshot.docs.map(doc => firestoreToOrder(doc.id, doc.data()));

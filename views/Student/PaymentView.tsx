@@ -85,10 +85,14 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
         if (order && order.paymentStatus === 'SUCCESS' && order.qrStatus === 'ACTIVE' && !hasNavigated) {
           console.log('✅ Payment confirmed! Navigating to QR view...');
           hasNavigated = true;
-          // Clear pending order ID from storage
           sessionStorage.removeItem('joe_pending_order_id');
-          // Immediately navigate to QR view when payment is confirmed
           onSuccess(orderId);
+        } else if (order && order.paymentStatus === 'REJECTED' && !hasNavigated) {
+          console.warn('❌ Payment rejected by cashier');
+          hasNavigated = true;
+          sessionStorage.removeItem('joe_pending_order_id');
+          alert('Payment rejected by cashier. Please place a new order.');
+          onBack(); // Redirect back to home/previous
         } else if (!order) {
           console.warn('⚠️ Order not found:', orderId);
         } else if (order.paymentStatus !== 'SUCCESS') {
