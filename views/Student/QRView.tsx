@@ -5,6 +5,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { listenToOrder } from '../../services/firestore-db';
 import { Order } from '../../types';
 import { generateQRPayload } from '../../services/qr';
+import { updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../firebase';
 import SyncStatus from '../../components/SyncStatus';
 
 interface QRViewProps {
@@ -31,7 +33,14 @@ const QRView: React.FC<QRViewProps> = ({ orderId, onBack }) => {
       setOrder(data);
       setLoading(false);
       
-      // Generate QR only once when order is first loaded and payment is successful
+      // Prefer persisted Firestore token (durable across refresh/devices)
+      if (data?.qr?.token && data.qrStatus === 'ACTIVE') {
+        setQrString(data.qr.token);
+        qrGeneratedRef.current = true;
+        return;
+      }
+
+      // Legacy/backfill: if ACTIVE + SUCCESS but token missing, generate once and persist into Firestore
       if (data && data.paymentStatus === 'SUCCESS' && data.qrStatus === 'ACTIVE' && !qrGeneratedRef.current) {
         (async () => {
           try {
@@ -40,6 +49,13 @@ const QRView: React.FC<QRViewProps> = ({ orderId, onBack }) => {
             setQrString(qr);
             qrGeneratedRef.current = true; // Mark as generated to prevent regeneration
             console.log('✅ QRView: QR code generated successfully');
+            try {
+              await updateDoc(doc(db, 'orders', data.id), {
+                qr: { token: qr, status: 'ACTIVE', createdAt: serverTimestamp() }
+              });
+            } catch (e) {
+              // non-blocking
+            }
           } catch (err) {
             console.error('❌ QRView: QR generation failed:', err);
             // Fallback to sync version for backward compatibility

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, QrCode, CheckCircle2 } from 'lucide-react';
 import { UserProfile, Order } from '../../types';
-import { listenToUserOrders } from '../../services/firestore-db';
+import { listenToAllUserOrders } from '../../services/firestore-db';
 
 interface OrdersViewProps {
   profile: UserProfile | null;
@@ -13,7 +13,7 @@ const OrdersView: React.FC<OrdersViewProps> = ({ profile, onBack }) => {
 
   useEffect(() => {
     if (!profile?.uid) return;
-    const unsub = listenToUserOrders(profile.uid, (data) => {
+    const unsub = listenToAllUserOrders(profile.uid, (data) => {
       const sorted = [...data].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       setOrders(sorted);
     });

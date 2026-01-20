@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { UserProfile } from './types';
 import { useAuth } from './hooks/useAuth';
-import { initializeMenu } from './services/firestore-db';
+import { initializeMenu, listenToLatestActiveQR } from './services/firestore-db';
 import SplashScreen from './components/SplashScreen';
 import { signInWithGoogleRedirect } from './services/auth';
 
@@ -33,6 +33,20 @@ const App: React.FC = () => {
 
   // Track if we're in the middle of a logout flow to prevent routing conflicts
   const logoutInProgressRef = useRef(false);
+
+  // Cross-session QR recovery for logged-in students
+  useEffect(() => {
+    if (authLoading) return;
+    if (!profile?.uid || role !== 'student') return;
+    const unsub = listenToLatestActiveQR(profile.uid, (order) => {
+      if (!order) return;
+      // Don't interrupt payment flow; otherwise always show active QR
+      if (view === 'PAYMENT') return;
+      setSelectedOrderId(order.id);
+      setView('QR');
+    });
+    return unsub;
+  }, [authLoading, profile?.uid, role, view]);
 
   // Route based on auth state and role (SINGLE SOURCE OF TRUTH: useAuth hook)
   // This is the ONLY place routing decisions are made - ensures consistency

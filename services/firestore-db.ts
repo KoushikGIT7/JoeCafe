@@ -57,6 +57,7 @@ export const saveCartDraft = async (userId: string, items: any[]): Promise<void>
 // ============================================================================
 
 const orderToFirestore = (order: Order) => ({
+  orderId: order.id,
   userId: order.userId,
   userName: order.userName,
   items: order.items.map(item => ({
@@ -75,6 +76,11 @@ const orderToFirestore = (order: Order) => ({
   paymentStatus: order.paymentStatus,
   orderStatus: order.orderStatus,
   qrStatus: order.qrStatus,
+  qr: order.qr ? {
+    token: order.qr.token,
+    status: order.qr.status,
+    createdAt: Timestamp.fromMillis(order.qr.createdAt)
+  } : null,
   createdAt: Timestamp.fromMillis(order.createdAt),
   scannedAt: order.scannedAt ? Timestamp.fromMillis(order.scannedAt) : null,
   servedAt: order.servedAt ? Timestamp.fromMillis(order.servedAt) : null,
@@ -94,6 +100,7 @@ const firestoreToOrder = (id: string, data: any): Order => {
 
   return {
     id,
+    // orderId is stored redundantly in Firestore; we keep id as source of truth
     userId: data.userId,
     userName: data.userName,
     items: data.items.map((item: any) => ({
@@ -106,6 +113,11 @@ const firestoreToOrder = (id: string, data: any): Order => {
     paymentStatus: data.paymentStatus,
     orderStatus: data.orderStatus,
     qrStatus: data.qrStatus,
+    qr: data.qr ? {
+      token: data.qr.token,
+      status: data.qr.status,
+      createdAt: toMillis(data.qr.createdAt) || Date.now()
+    } : undefined,
     createdAt: toMillis(data.createdAt) || Date.now(),
     scannedAt: toMillis(data.scannedAt),
     servedAt: toMillis(data.servedAt),
@@ -549,14 +561,10 @@ export const createOrder = async (orderData: Omit<Order, 'id' | 'createdAt'>): P
     } as Order;
 
     // If payment is already SUCCESS, attach QR now
-    let qrBlock: any = undefined;
     if (newOrder.paymentStatus === 'SUCCESS') {
-      qrBlock = {
-        token: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substr(2, 12),
-        status: 'ACTIVE',
-        createdAt: Timestamp.now()
-      };
-      (newOrder as any).qr = qrBlock;
+      newOrder.qrStatus = 'ACTIVE';
+      const token = generateQRPayloadSync(newOrder);
+      newOrder.qr = { token, status: 'ACTIVE', createdAt };
     }
 
     await setDoc(doc(db, "orders", id), orderToFirestore(newOrder));
@@ -650,6 +658,44 @@ export const listenToUserOrders = (userId: string, callback: (orders: Order[]) =
   );
 };
 
+export const listenToAllUserOrders = (userId: string, callback: (orders: Order[]) => void): (() => void) => {
+  return onSnapshot(
+    query(
+      collection(db, "orders"),
+      where("userId", "==", userId)
+    ),
+    (snapshot) => {
+      const orders = snapshot.docs.map(doc => firestoreToOrder(doc.id, doc.data()));
+      callback(orders);
+    },
+    (error) => {
+      console.error("Error listening to all user orders:", error);
+      callback([]);
+    }
+  );
+};
+
+export const listenToLatestActiveQR = (userId: string, callback: (order: Order | null) => void): (() => void) => {
+  return onSnapshot(
+    query(
+      collection(db, "orders"),
+      where("userId", "==", userId),
+      where("paymentStatus", "==", "SUCCESS"),
+      where("qrStatus", "==", "ACTIVE")
+    ),
+    (snapshot) => {
+      const orders = snapshot.docs.map(doc => firestoreToOrder(doc.id, doc.data()));
+      if (orders.length === 0) return callback(null);
+      const latest = orders.reduce((acc, cur) => ((cur.createdAt || 0) > (acc.createdAt || 0) ? cur : acc), orders[0]);
+      callback(latest);
+    },
+    (error) => {
+      console.error("Error listening to latest active QR:", error);
+      callback(null);
+    }
+  );
+};
+
 export const listenToPendingCashOrders = (callback: (orders: Order[]) => void): (() => void) => {
   return onSnapshot(
     query(
@@ -681,10 +727,31 @@ export const confirmCashPayment = async (orderId: string, cashierUid: string): P
       if (orderData.paymentStatus === 'SUCCESS') {
         throw new Error("Order already confirmed");
       }
-      
+      const createdAtMillis = (orderData.createdAt?.toMillis?.() ?? Date.now());
+      const tempOrder: Order = {
+        id: orderId,
+        userId: orderData.userId,
+        userName: orderData.userName,
+        items: (orderData.items || []).map((it: any) => ({ ...it, servedQty: it.servedQty || 0, remainingQty: it.remainingQty ?? it.quantity })),
+        totalAmount: orderData.totalAmount,
+        paymentType: orderData.paymentType,
+        paymentStatus: 'SUCCESS',
+        orderStatus: orderData.orderStatus || 'PENDING',
+        qrStatus: 'ACTIVE',
+        createdAt: createdAtMillis,
+        cafeteriaId: orderData.cafeteriaId || 'main'
+      } as Order;
+
+      const token = generateQRPayloadSync(tempOrder);
+
       tx.update(orderRef, {
         paymentStatus: 'SUCCESS',
         qrStatus: 'ACTIVE',
+        qr: {
+          token,
+          status: 'ACTIVE',
+          createdAt: serverTimestamp()
+        },
         confirmedBy: cashierUid,
         confirmedAt: serverTimestamp()
       });

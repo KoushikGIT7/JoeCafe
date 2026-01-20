@@ -41,6 +41,11 @@ export interface Order {
   paymentStatus: 'SUCCESS' | 'PENDING' | 'FAILED';
   orderStatus: OrderStatus;
   qrStatus: QRStatus;
+  qr?: {
+    token: string;
+    status: 'ACTIVE' | 'USED';
+    createdAt: number;
+  };
   createdAt: number;
   scannedAt?: number;
   servedAt?: number;

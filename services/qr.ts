@@ -4,8 +4,8 @@ import { Order } from '../types';
 // Production-grade secret key (should be moved to environment variable in production)
 const QR_SECRET_KEY = import.meta.env.VITE_QR_SECRET_KEY || 'JOE_QR_SECRET_2024_SECURE_TOKEN_KEY_PRODUCTION';
 
-// QR code expiry: 24 hours (in milliseconds)
-export const QR_EXPIRY_MS = 24 * 60 * 60 * 1000;
+// QR code expiry: effectively indefinite (10 years) until scanned
+export const QR_EXPIRY_MS = 10 * 365 * 24 * 60 * 60 * 1000;
 
 /**
  * Generate HMAC-SHA256 signature for QR code (PRODUCTION-GRADE)
