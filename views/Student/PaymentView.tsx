@@ -29,36 +29,6 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
     }
   }, []);
   
-  // Restore waiting state if page was reloaded during cash payment wait
-  useEffect(() => {
-    if (!profile?.uid) return;
-    
-    // Check sessionStorage for pending order (guest mode) or get from Firestore
-    const savedOrderId = sessionStorage.getItem('joe_pending_order_id');
-    if (savedOrderId) {
-      console.log('🔄 Restoring pending order state for:', savedOrderId);
-      // Check if order is still pending or already approved
-      const unsubscribe = listenToOrder(savedOrderId, (order) => {
-        if (order) {
-          if (order.paymentStatus === 'SUCCESS' && order.qrStatus === 'ACTIVE') {
-            // Order was already approved, navigate to QR
-            console.log('✅ Order already approved, navigating to QR');
-            setOrderId(savedOrderId);
-            sessionStorage.removeItem('joe_pending_order_id');
-            onSuccess(savedOrderId);
-            unsubscribe(); // Stop listening once we navigate
-          } else if (order.paymentStatus === 'PENDING') {
-            // Still waiting, restore waiting state
-            console.log('⏳ Order still pending, restoring waiting state');
-            setOrderId(savedOrderId);
-            setState('CASH_WAITING');
-          }
-        }
-      });
-      return unsubscribe;
-    }
-  }, [profile?.uid, onSuccess]);
-
   // Listener for cash payment confirmation - automatically navigate to QR when approved
   useEffect(() => {
     if (state === 'CASH_WAITING' && orderId) {
@@ -85,7 +55,6 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
         if (order && order.paymentStatus === 'SUCCESS' && order.qrStatus === 'ACTIVE' && !hasNavigated) {
           console.log('✅ Payment confirmed! Navigating to QR view...');
           hasNavigated = true;
-          sessionStorage.removeItem('joe_pending_order_id');
           onSuccess(orderId);
           return;
         }
@@ -93,7 +62,6 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
         if (order && order.paymentStatus === 'REJECTED' && !hasNavigated) {
           console.warn('❌ Payment rejected by cashier');
           hasNavigated = true;
-          sessionStorage.removeItem('joe_pending_order_id');
           setOrderStatus(null);
           setState('IDLE');
           alert('Payment rejected by cashier. Please place a new order.');
@@ -114,11 +82,6 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
   const total = cart.reduce((acc, curr) => acc + (curr.price * curr.quantity), 0);
 
   const handlePayment = async () => {
-    if (!profile?.uid) {
-      alert("Please log in to complete payment");
-      return;
-    }
-    
     setState('PROCESSING');
     
     // Simulate payment gateway delay
@@ -143,11 +106,8 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
       localStorage.removeItem('joe_cart');
       
       if (isCash) {
-        // Save order ID to sessionStorage so we can restore state on reload
-        sessionStorage.setItem('joe_pending_order_id', newOrderId);
         setState('CASH_WAITING');
       } else {
-        sessionStorage.removeItem('joe_pending_order_id');
         onSuccess(newOrderId);
       }
     } catch (err) {

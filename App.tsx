@@ -201,7 +201,17 @@ const App: React.FC = () => {
     case 'ORDERS':
       return <OrdersView profile={profile} onBack={navigateToHome} />;
     case 'PAYMENT':
-      if (!profile) { navigateToLogin(); return <SplashScreen />; }
+      // Orders are allowed whenever Firebase user exists; no re-auth redirects here.
+      if (!user || !profile) {
+        return (
+          <WelcomeView
+            onStart={handleStartOrdering}
+            onStaffLogin={navigateToLogin}
+            onAdminLogin={navigateToStaffLogin}
+            disabled={authLoading}
+          />
+        );
+      }
       return <PaymentView profile={profile} onBack={navigateToHome} onSuccess={navigateToQR} />;
     case 'QR':
       return <QRView orderId={selectedOrderId!} onBack={navigateToHome} />;
@@ -220,8 +230,11 @@ const App: React.FC = () => {
       if (profile && role === 'cashier') {
         return <CashierView profile={profile} onLogout={handleLogout} />;
       }
-      // Role mismatch - redirect to welcome
       console.warn('⚠️ Unauthorized access attempt to CASHIER portal. Role:', role);
+      // Authenticated but wrong role → fall back to student home
+      if (user && profile) {
+        return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+      }
       return (
         <WelcomeView
           onStart={handleStartOrdering}
@@ -234,8 +247,10 @@ const App: React.FC = () => {
       if (profile && role === 'admin') {
         return <AdminDashboard profile={profile} onLogout={handleLogout} />;
       }
-      // Role mismatch - redirect to welcome
       console.warn('⚠️ Unauthorized access attempt to ADMIN portal. Role:', role);
+      if (user && profile) {
+        return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+      }
       return (
         <WelcomeView
           onStart={handleStartOrdering}
@@ -248,8 +263,10 @@ const App: React.FC = () => {
       if (profile && role === 'server') {
         return <ServingCounterView profile={profile} onLogout={handleLogout} />;
       }
-      // Role mismatch - redirect to welcome
       console.warn('⚠️ Unauthorized access attempt to SERVING_COUNTER portal. Role:', role);
+      if (user && profile) {
+        return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+      }
       return (
         <WelcomeView
           onStart={handleStartOrdering}
@@ -258,6 +275,10 @@ const App: React.FC = () => {
         />
       );
     default:
+      // Default fallback: respect auth state to avoid welcome loop for logged-in users
+      if (user && profile) {
+        return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+      }
       return (
         <WelcomeView
           onStart={handleStartOrdering}
