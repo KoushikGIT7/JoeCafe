@@ -20,6 +20,7 @@ export const useAuth = (): UseAuthReturn => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const isMountedRef = useRef(true);
+  const profileTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -27,6 +28,12 @@ export const useAuth = (): UseAuthReturn => {
     // Auth state listener
     const unsubscribe = onAuthStateChange(async (firebaseUser, userProfile) => {
       if (!isMountedRef.current) return;
+
+      // Clear any pending timeout
+      if (profileTimeoutRef.current) {
+        clearTimeout(profileTimeoutRef.current);
+        profileTimeoutRef.current = null;
+      }
 
       if (firebaseUser) {
         setUser(firebaseUser);
@@ -37,6 +44,16 @@ export const useAuth = (): UseAuthReturn => {
         // This ensures routing waits for profile to be ready
         if (userProfile) {
           setLoading(false);
+        } else {
+          // SAFEGUARD: If profile is null but user exists, wait a bit then set loading false
+          // This handles edge cases where profile fetch is delayed (shouldn't happen but safety net)
+          console.warn('⚠️ useAuth: User exists but profile is null, waiting for profile...');
+          profileTimeoutRef.current = setTimeout(() => {
+            if (isMountedRef.current) {
+              console.warn('⚠️ useAuth: Profile still null after timeout, setting loading=false');
+              setLoading(false);
+            }
+          }, 2000);
         }
       } else {
         setUser(null);
@@ -47,6 +64,9 @@ export const useAuth = (): UseAuthReturn => {
 
     return () => {
       isMountedRef.current = false;
+      if (profileTimeoutRef.current) {
+        clearTimeout(profileTimeoutRef.current);
+      }
       unsubscribe();
     };
   }, []); // Empty dependency array - run only once

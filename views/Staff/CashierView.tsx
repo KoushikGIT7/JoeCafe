@@ -447,8 +447,8 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
                 filteredOrders.map(order => (
                   <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
-                    <p className="font-black text-textMain">#{order.id.slice(-8).toUpperCase()}</p>
-                    <p className="text-xs text-textSecondary">{order.userName}</p>
+                      <p className="font-black text-textMain">#{order.id.slice(-8).toUpperCase()}</p>
+                      <p className="text-xs text-textSecondary">{order.userName}</p>
                     <p className="text-[10px] text-textSecondary">Created: {formatTime(order.createdAt)}</p>
                     </td>
                     <td className="px-6 py-4">
@@ -555,15 +555,15 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
             {(['pdf','csv','xlsx','png','json'] as ExportFormat[]).map(f => (
-              <button
+            <button
                 key={f}
                 onClick={() => handleExport(f)}
                 disabled={!hasReportData || reportLoading}
                 className="px-4 py-3 bg-primary text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {f.toUpperCase()}
-              </button>
-            ))}
+            </button>
+          ))}
           </div>
         </div>
 

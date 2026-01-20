@@ -45,7 +45,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
   const [reportEnd, setReportEnd] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportData, setReportData] = useState<any>(null);
-
+  
   // Menu Modal State
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);

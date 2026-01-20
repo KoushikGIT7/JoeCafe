@@ -19,7 +19,7 @@ const WelcomeView: React.FC<WelcomeViewProps> = ({ onStart, onStaffLogin, onAdmi
 
       {/* Admin/Staff Login (top-right, old style) */}
       <div className="absolute top-0 right-0 p-4 sm:p-6 z-10">
-        <button
+        <button 
           onClick={onAdminLogin}
           disabled={disabled}
           className="px-4 py-2 rounded-full bg-white/80 backdrop-blur border border-black/10 text-textSecondary font-bold text-sm active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"

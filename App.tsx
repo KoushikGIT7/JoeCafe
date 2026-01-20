@@ -98,19 +98,26 @@ const App: React.FC = () => {
     // pick the correct portal exactly once and let sub-views handle their own flow.
     const validRoles: ViewState[] = ['ADMIN', 'CASHIER', 'SERVING_COUNTER', 'HOME'];
     let targetView: ViewState;
-
-    if (role === 'admin') {
-      targetView = 'ADMIN';
-    } else if (role === 'cashier') {
-      targetView = 'CASHIER';
-    } else if (role === 'server') {
-      targetView = 'SERVING_COUNTER';
+      
+      if (role === 'admin') {
+        targetView = 'ADMIN';
+      } else if (role === 'cashier') {
+        targetView = 'CASHIER';
+      } else if (role === 'server') {
+        targetView = 'SERVING_COUNTER';
     } else {
       // Default for authenticated users is student portal
-      targetView = 'HOME';
-    }
-
+        targetView = 'HOME';
+      }
+      
     setView((prev) => {
+      // CRITICAL: If we're on WELCOME and user is authenticated, ALWAYS route to portal
+      // This fixes the Google redirect issue where user gets stuck on Welcome
+      if (prev === 'WELCOME') {
+        console.log('🔄 Routing authenticated user away from WELCOME to:', targetView);
+        return targetView;
+      }
+
       // For students, don't override active in-flow views (PAYMENT / QR / ORDERS / HOME)
       if (role === 'student') {
         const studentFlows: ViewState[] = ['HOME', 'PAYMENT', 'QR', 'ORDERS'];
@@ -119,8 +126,9 @@ const App: React.FC = () => {
         }
       }
 
-      // For staff/admin, or initial auth bootstrap, route to exact portal
-      if (!validRoles.includes(prev) || prev === 'WELCOME') {
+      // For staff/admin, or invalid views, route to exact portal
+      if (!validRoles.includes(prev)) {
+        console.log('🔄 Routing to valid portal:', targetView, 'from invalid view:', prev);
         return targetView;
       }
 
@@ -147,7 +155,7 @@ const App: React.FC = () => {
 
     // Guest mode: only browse menu; no persisted guest profile
     console.log('🚀 Guest browsing mode');
-    setView('HOME');
+      setView('HOME');
   };
 
   const navigateToHome = () => setView('HOME');
@@ -170,12 +178,12 @@ const App: React.FC = () => {
 
   const handleLogout = async () => {
     console.log('🚪 handleLogout: Starting logout process...');
-
+    
     try {
       if (user) {
-        const { signOut } = await import('./services/auth');
-        await signOut();
-        console.log('✅ handleLogout: Signed out from Firebase');
+          const { signOut } = await import('./services/auth');
+          await signOut();
+          console.log('✅ handleLogout: Signed out from Firebase');
       }
 
       // Once Firebase clears the session, useAuth → onAuthStateChanged will
@@ -205,9 +213,13 @@ const App: React.FC = () => {
   // Each portal view is protected - only accessible to users with matching role
   switch (view) {
     case 'WELCOME':
-      // Safety guard: if we somehow still have view='WELCOME' but user is authenticated,
-      // immediately show the student home instead of looping on Welcome.
-      if (user && profile) {
+      // CRITICAL SAFETY: If user is authenticated, show their portal immediately
+      // This prevents getting stuck on Welcome after Google redirect
+      // The routing effect should handle this, but this is a safety net
+      if (user && profile && role) {
+        if (role === 'admin') return <AdminDashboard profile={profile} onLogout={handleLogout} />;
+        if (role === 'cashier') return <CashierView profile={profile} onLogout={handleLogout} />;
+        if (role === 'server') return <ServingCounterView profile={profile} onLogout={handleLogout} />;
         return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
       }
       // Welcome is only meaningful when there is NO authenticated Firebase user
@@ -220,7 +232,7 @@ const App: React.FC = () => {
         />
       );
     case 'HOME':
-      return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+          return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
     case 'ORDERS':
       return <OrdersView profile={profile} onBack={navigateToHome} />;
     case 'PAYMENT':
