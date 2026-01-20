@@ -173,23 +173,7 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
              )}
           </div>
 
-          <div className="space-y-2 pt-4">
-            <button className="w-full flex items-center justify-between p-5 bg-white border border-black/5 rounded-2xl group active:scale-95 transition-all">
-              <div className="flex items-center gap-4">
-                <div className="p-2.5 bg-gray-50 text-textSecondary rounded-xl group-hover:bg-primary/10 group-hover:text-primary transition-colors"><User className="w-5 h-5" /></div>
-                <span className="text-sm font-black text-textMain">Profile Settings</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-textSecondary group-hover:translate-x-1 transition-all" />
-            </button>
-
-            <button className="w-full flex items-center justify-between p-5 bg-white border border-black/5 rounded-2xl group active:scale-95 transition-all">
-              <div className="flex items-center gap-4">
-                <div className="p-2.5 bg-gray-50 text-textSecondary rounded-xl group-hover:bg-blue-50 group-hover:text-blue-500 transition-colors"><ShieldCheck className="w-5 h-5" /></div>
-                <span className="text-sm font-black text-textMain">Campus Security</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-textSecondary group-hover:translate-x-1 transition-all" />
-            </button>
-          </div>
+          {/* (Removed extra placeholder buttons to keep home UX clean) */}
         </div>
 
         <button 

@@ -5,16 +5,28 @@ import Logo from '../../components/Logo';
 
 interface WelcomeViewProps {
   onStart: () => void;
-  onStaffLogin: () => void;
+  onStaffLogin: () => void; // Google sign-in (students)
+  onAdminLogin: () => void; // Credential screen (admin/cashier/server)
   disabled?: boolean; // Disable button while auth is loading
 }
 
-const WelcomeView: React.FC<WelcomeViewProps> = ({ onStart, onStaffLogin, disabled = false }) => {
+const WelcomeView: React.FC<WelcomeViewProps> = ({ onStart, onStaffLogin, onAdminLogin, disabled = false }) => {
   return (
     <div className="h-screen w-full flex flex-col items-center justify-between p-8 bg-white max-w-md mx-auto relative overflow-hidden">
       {/* Background Decor */}
       <div className="absolute -top-24 -left-24 w-64 h-64 bg-primary/5 rounded-full blur-3xl" />
       <div className="absolute -bottom-24 -right-24 w-64 h-64 bg-accent/10 rounded-full blur-3xl" />
+
+      {/* Admin/Staff Login (top-right, old style) */}
+      <div className="absolute top-0 right-0 p-4 sm:p-6 z-10">
+        <button
+          onClick={onAdminLogin}
+          disabled={disabled}
+          className="px-4 py-2 rounded-full bg-white/80 backdrop-blur border border-black/10 text-textSecondary font-bold text-sm active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Admin / Staff
+        </button>
+      </div>
 
       <div className="flex-1 flex flex-col items-center justify-center text-center px-4">
         <Logo size="xl" className="mb-6 sm:mb-8" />

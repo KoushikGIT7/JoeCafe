@@ -787,7 +787,7 @@ export const rejectCashPayment = async (orderId: string, cashierUid: string): Pr
         orderStatus: 'CANCELLED',
         rejectedAt: serverTimestamp(),
         rejectedBy: cashierUid,
-        qrStatus: 'INACTIVE'
+        qrStatus: 'REJECTED'
       });
     });
     console.log('✅ Cash payment rejected:', orderId);

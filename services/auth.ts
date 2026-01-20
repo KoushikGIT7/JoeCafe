@@ -12,8 +12,7 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithRedirect,
-  setPersistence,
-  browserLocalPersistence
+  // Use Firebase default persistence (local) for web
 } from "firebase/auth";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "../firebase";
@@ -186,7 +185,6 @@ export const createUserProfile = async (
  */
 export const signInWithGoogleRedirect = async () => {
   const provider = new GoogleAuthProvider();
-  await setPersistence(auth, browserLocalPersistence);
   await signInWithRedirect(auth, provider);
 };
 
@@ -305,12 +303,7 @@ export const signInAsGuest = async (name: string, studentType?: 'dayScholar' | '
     active: true,
     createdAt: Date.now()
   };
-  
-  // Store in sessionStorage for guest sessions
-  if (typeof window !== 'undefined') {
-    sessionStorage.setItem('joe_guest_profile', JSON.stringify(guestProfile));
-  }
-  
+
   return guestProfile;
 };
 
@@ -343,19 +336,6 @@ export const onAuthStateChange = (
         callback(firebaseUser, null);
       }
     } else {
-      // Check for guest session
-      if (typeof window !== 'undefined') {
-        const guestData = sessionStorage.getItem('joe_guest_profile');
-        if (guestData) {
-          try {
-            const guestProfile = JSON.parse(guestData) as UserProfile;
-            callback(null, guestProfile);
-            return;
-          } catch (e) {
-            // Invalid guest data
-          }
-        }
-      }
       callback(null, null);
     }
   });
