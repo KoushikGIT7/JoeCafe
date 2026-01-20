@@ -10,14 +10,14 @@
   },
   "dependencies": {
     "firebase": "^12.8.0",
+    "jspdf": "^2.5.2",
+    "jspdf-autotable": "^3.8.4",
     "lucide-react": "0.460.0",
     "qrcode.react": "4.1.0",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "recharts": "2.15.0",
-    "xlsx": "^0.18.5",
-    "jspdf": "^2.5.1",
-    "jspdf-autotable": "^3.7.0"
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

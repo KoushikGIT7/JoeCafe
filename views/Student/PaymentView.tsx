@@ -87,13 +87,21 @@ const PaymentView: React.FC<PaymentViewProps> = ({ profile, onBack, onSuccess })
           hasNavigated = true;
           sessionStorage.removeItem('joe_pending_order_id');
           onSuccess(orderId);
-        } else if (order && order.paymentStatus === 'REJECTED' && !hasNavigated) {
+          return;
+        }
+
+        if (order && order.paymentStatus === 'REJECTED' && !hasNavigated) {
           console.warn('❌ Payment rejected by cashier');
           hasNavigated = true;
           sessionStorage.removeItem('joe_pending_order_id');
+          setOrderStatus(null);
+          setState('IDLE');
           alert('Payment rejected by cashier. Please place a new order.');
           onBack(); // Redirect back to home/previous
-        } else if (!order) {
+          return;
+        }
+
+        if (!order) {
           console.warn('⚠️ Order not found:', orderId);
         } else if (order.paymentStatus !== 'SUCCESS') {
           console.log('⏳ Still waiting for payment confirmation...');

@@ -110,20 +110,26 @@ export const fetchReport = async ({ role, start, end }: ReportParams): Promise<R
 
   const ordersCol = collection(db, 'orders');
 
+  // Use single index-friendly query: createdAt range + paymentStatus == SUCCESS, ordered by createdAt
   const successQuery = query(
     ordersCol,
     where('createdAt', '>=', startMs),
     where('createdAt', '<=', endMs),
     where('paymentStatus', '==', 'SUCCESS'),
-    role === 'cashier' ? where('paymentType', '==', 'CASH') : orderBy('createdAt', 'desc')
+    orderBy('createdAt', 'desc')
   );
 
   const successSnap = await getDocs(successQuery);
-  const successOrders: Order[] = successSnap.docs.map(doc => ({
+  let successOrders: Order[] = successSnap.docs.map(doc => ({
     ...(doc.data() as any),
     id: doc.id,
     createdAt: (doc.data() as any).createdAt
   }));
+
+  // Cashier scope: cash-only (filter client-side to avoid composite index)
+  if (role === 'cashier') {
+    successOrders = successOrders.filter(o => o.paymentType === 'CASH');
+  }
 
   let rejectedOrders: Order[] = [];
   if (role === 'cashier') {
@@ -132,14 +138,14 @@ export const fetchReport = async ({ role, start, end }: ReportParams): Promise<R
       where('createdAt', '>=', startMs),
       where('createdAt', '<=', endMs),
       where('paymentStatus', '==', 'REJECTED'),
-      where('paymentType', '==', 'CASH')
+      orderBy('createdAt', 'desc')
     );
     const rejSnap = await getDocs(rejQuery);
     rejectedOrders = rejSnap.docs.map(doc => ({
       ...(doc.data() as any),
       id: doc.id,
       createdAt: (doc.data() as any).createdAt
-    }));
+    })).filter(o => o.paymentType === 'CASH');
   }
 
   const spanMs = endMs - startMs;

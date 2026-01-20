@@ -3,10 +3,10 @@ import { UserProfile } from './types';
 import { useAuth } from './hooks/useAuth';
 import { initializeMenu } from './services/firestore-db';
 import SplashScreen from './components/SplashScreen';
+import { signInWithGoogleRedirect } from './services/auth';
 
 // Views
 import WelcomeView from './views/Student/WelcomeView';
-import LoginView from './views/Auth/LoginView';
 import HomeView from './views/Student/HomeView';
 import StaffScannerView from './views/Staff/ScannerView';
 import CashierView from './views/Staff/CashierView';
@@ -14,8 +14,9 @@ import AdminDashboard from './views/Admin/Dashboard';
 import PaymentView from './views/Student/PaymentView';
 import QRView from './views/Student/QRView';
 import ServingCounterView from './views/Staff/ServingCounterView';
+import OrdersView from './views/Student/OrdersView';
 
-type ViewState = 'WELCOME' | 'LOGIN' | 'HOME' | 'PAYMENT' | 'QR' | 'STAFF' | 'CASHIER' | 'ADMIN' | 'SERVING_COUNTER';
+type ViewState = 'WELCOME' | 'HOME' | 'PAYMENT' | 'QR' | 'ORDERS' | 'CASHIER' | 'ADMIN' | 'SERVING_COUNTER';
 
 const App: React.FC = () => {
   const { user, profile, loading: authLoading, role } = useAuth();
@@ -39,12 +40,6 @@ const App: React.FC = () => {
     // CRITICAL: Block ALL routing until auth state AND role are fully resolved
     if (authLoading) {
       console.log('⏸️ Routing useEffect: Auth still loading, blocking routing');
-      return;
-    }
-
-    // Don't override LOGIN view - let user complete login process
-    if (view === 'LOGIN') {
-      console.log('⏸️ Routing useEffect: On LOGIN view, skipping routing');
       return;
     }
 
@@ -95,7 +90,6 @@ const App: React.FC = () => {
     }
 
     // CRITICAL: User must have BOTH profile AND role before routing to portals
-    // This ensures role is always resolved from Firestore (single source of truth)
     if (profile && role) {
       // Validate role is valid
       const validRoles = ['admin', 'cashier', 'server', 'student'];
@@ -157,14 +151,9 @@ const App: React.FC = () => {
         console.log('✅ Routing useEffect: Already on correct portal', targetView, 'for role', role);
       }
     } else {
-      // User is not authenticated OR role is not resolved
-      // Redirect to WELCOME if on any portal view
-      const validPortalViews: ViewState[] = ['ADMIN', 'CASHIER', 'SERVING_COUNTER', 'HOME', 'PAYMENT', 'QR'];
-      if (validPortalViews.includes(view)) {
-        console.log('🔄 Routing useEffect: User not authenticated or role missing, redirecting from', view, 'to WELCOME');
-        console.log('   Profile exists:', !!profile);
-        console.log('   Role exists:', !!role);
-        console.log('   Profile data:', profile ? { email: profile.email, role: profile.role } : 'null');
+      // No authenticated user: keep guest on HOME/QR flow only
+      const allowedGuestViews: ViewState[] = ['WELCOME', 'HOME', 'PAYMENT', 'QR'];
+      if (!allowedGuestViews.includes(view)) {
         setView('WELCOME');
       }
     }
@@ -182,45 +171,19 @@ const App: React.FC = () => {
       return;
     }
 
-    // Guest mode - create temporary profile in sessionStorage
-    const { signInAsGuest } = await import('./services/auth');
-    try {
-      console.log('🚀 Starting guest ordering...');
-      const guestProfile = await signInAsGuest('Campus Student', 'dayScholar');
-      console.log('✅ Guest profile created:', guestProfile);
-      
-      // Profile is now stored in sessionStorage
-      // CRITICAL: Route IMMEDIATELY to HOME (don't wait for polling)
-      // We know it's a student role, so routing is safe
-      // The routing useEffect will verify this is correct when useAuth updates
-      console.log('🔄 Routing immediately to HOME for guest user');
-      setView('HOME');
-      
-      // Trigger a storage event to notify useAuth immediately (faster than polling)
-      // This ensures useAuth detects the profile quickly
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new StorageEvent('storage', {
-          key: 'joe_guest_profile',
-          newValue: JSON.stringify(guestProfile),
-          storageArea: sessionStorage
-        }));
-      }
-      
-      // Also trigger a custom event for same-tab detection (polling handles this, but this is faster)
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('guestProfileCreated', { detail: guestProfile }));
-      }
-      
-    } catch (error) {
-      console.error('❌ Error creating guest profile:', error);
-      alert('Failed to start ordering. Please try again.');
-    }
+    // Guest mode: only browse menu; no persisted guest profile
+    console.log('🚀 Guest browsing mode');
+    setView('HOME');
   };
 
   const navigateToHome = () => setView('HOME');
-  const navigateToLogin = () => {
-    // Force navigation to login view - override any routing logic
-    setView('LOGIN');
+  const navigateToLogin = async () => {
+    try {
+      await signInWithGoogleRedirect();
+    } catch (error: any) {
+      console.error('Google sign-in failed:', error);
+      alert('Google sign-in failed. Please try again.');
+    }
   };
   const navigateToPayment = () => setView('PAYMENT');
   const navigateToQR = (orderId: string) => {
@@ -345,42 +308,14 @@ const App: React.FC = () => {
   switch (view) {
     case 'WELCOME':
       return <WelcomeView onStart={handleStartOrdering} onStaffLogin={navigateToLogin} disabled={authLoading} />;
-    case 'LOGIN':
-      return <LoginView onSuccess={handleLoginSuccess} onBack={() => setView('WELCOME')} />;
     case 'HOME':
-      // Student portal - ONLY accessible to students
-      // CRITICAL: If staff user (cashier/server/admin) lands here, redirect immediately
-      if (profile && role) {
-        if (role === 'student') {
-          return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
-        } else {
-          // Staff user on student portal - this is a routing error
-          console.error('❌ ROUTING ERROR: Staff user on HOME view');
-          console.error('   Role:', role);
-          console.error('   Profile email:', profile.email);
-          console.error('   Profile role:', profile.role);
-          // Force immediate redirect to correct portal
-          const correctView = 
-            role === 'admin' ? 'ADMIN' :
-            role === 'cashier' ? 'CASHIER' :
-            role === 'server' ? 'SERVING_COUNTER' :
-            'WELCOME';
-          console.error('   Redirecting to:', correctView);
-          setView(correctView);
-          return <WelcomeView onStart={handleStartOrdering} onStaffLogin={navigateToLogin} />;
-        }
-      }
-      // No profile or role - redirect to welcome
-      return <WelcomeView onStart={handleStartOrdering} onStaffLogin={navigateToLogin} />;
+      return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+    case 'ORDERS':
+      return <OrdersView profile={profile} onBack={navigateToHome} />;
     case 'PAYMENT':
-      // Payment view - only accessible to students
-      if (profile && role === 'student') {
-        return <PaymentView profile={profile} onBack={navigateToHome} onSuccess={navigateToQR} />;
-      }
-      // Role mismatch - redirect to welcome
-      return <WelcomeView onStart={handleStartOrdering} onStaffLogin={navigateToLogin} />;
+      if (!profile) { navigateToLogin(); return <SplashScreen />; }
+      return <PaymentView profile={profile} onBack={navigateToHome} onSuccess={navigateToQR} />;
     case 'QR':
-      // QR view - accessible to all authenticated users (students view their orders)
       return <QRView orderId={selectedOrderId!} onBack={navigateToHome} />;
     case 'STAFF':
       // Legacy staff view - redirect to appropriate portal

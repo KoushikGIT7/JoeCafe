@@ -9,7 +9,11 @@ import {
   onAuthStateChanged,
   User as FirebaseUser,
   createUserWithEmailAndPassword,
-  updateProfile
+  updateProfile,
+  GoogleAuthProvider,
+  signInWithRedirect,
+  setPersistence,
+  browserLocalPersistence
 } from "firebase/auth";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "../firebase";
@@ -178,6 +182,15 @@ export const createUserProfile = async (
 };
 
 /**
+ * Google Sign-In with redirect (mobile friendly)
+ */
+export const signInWithGoogleRedirect = async () => {
+  const provider = new GoogleAuthProvider();
+  await setPersistence(auth, browserLocalPersistence);
+  await signInWithRedirect(auth, provider);
+};
+
+/**
  * Sign in with email and password
  * OPTIMIZED FOR SPEED: Single getDoc read, no retries
  * Returns both user and profile for immediate routing
@@ -313,36 +326,14 @@ export const onAuthStateChange = (
   return onAuthStateChanged(auth, async (firebaseUser) => {
     if (firebaseUser) {
       try {
-        // Fetch profile with retry logic (max 5 retries, 500ms between each)
-        let profile: UserProfile | null = null;
-        let retries = 0;
-        const maxRetries = 5;
-        
-        while (!profile && retries < maxRetries) {
+        let profile: UserProfile | null = await getUserProfile(firebaseUser.uid);
+
+        // Auto-create profile if missing
+        if (!profile) {
+          await createUserProfile(firebaseUser.uid, firebaseUser.email || '', firebaseUser.displayName || 'Student', 'student');
           profile = await getUserProfile(firebaseUser.uid);
-          
-          if (profile) {
-            break;
-          }
-          
-          retries++;
-          if (retries < maxRetries) {
-            console.log(`⚠️ onAuthStateChange: Profile not found, retry ${retries}/${maxRetries}...`);
-            await new Promise(resolve => setTimeout(resolve, 500 * retries));
-          }
         }
-        
-        // Log profile details for debugging
-        if (profile) {
-          console.log('✅ onAuthStateChange: Profile loaded:', {
-            email: profile.email,
-            role: profile.role,
-            active: profile.active
-          });
-        } else {
-          console.warn(`⚠️ onAuthStateChange: Profile still not found after ${maxRetries} retries`);
-        }
-        
+
         callback(firebaseUser, profile);
       } catch (error) {
         // Firestore read failed - log but don't block auth

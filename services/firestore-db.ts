@@ -548,6 +548,17 @@ export const createOrder = async (orderData: Omit<Order, 'id' | 'createdAt'>): P
       orderStatus: 'PENDING'
     } as Order;
 
+    // If payment is already SUCCESS, attach QR now
+    let qrBlock: any = undefined;
+    if (newOrder.paymentStatus === 'SUCCESS') {
+      qrBlock = {
+        token: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substr(2, 12),
+        status: 'ACTIVE',
+        createdAt: Timestamp.now()
+      };
+      (newOrder as any).qr = qrBlock;
+    }
+
     await setDoc(doc(db, "orders", id), orderToFirestore(newOrder));
     console.log('✅ Order created in Firestore:', id);
     try {
