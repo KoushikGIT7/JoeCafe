@@ -2,11 +2,13 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { 
   LogOut, ShoppingBag, Plus, Minus, Search, Loader2, 
   Menu, X as CloseIcon, User, Clock, ShieldCheck, 
-  ChevronRight, MapPin, Coffee, ShoppingCart, Zap, CheckCircle2
+  ChevronRight, MapPin, Coffee, ShoppingCart, Zap, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { UserProfile, MenuItem, CartItem, Order } from '../../types';
 import { CATEGORIES } from '../../constants';
-import { listenToMenu, listenToAllOrders } from '../../services/firestore-db';
+import { listenToMenu, listenToUserOrders, saveCartDraft } from '../../services/firestore-db';
+import { onSnapshot, collection, query, where } from 'firebase/firestore';
+import { db } from '../../firebase';
 import Logo from '../../components/Logo';
 
 interface HomeViewProps {
@@ -23,6 +25,7 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
   const [loading, setLoading] = useState(true);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [myOrders, setMyOrders] = useState<Order[]>([]);
+  const [showRejectNotice, setShowRejectNotice] = useState(false);
 
   useEffect(() => {
     const unsubscribe = listenToMenu((items) => {
@@ -34,15 +37,32 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
 
   useEffect(() => {
     if (profile?.uid) {
-      const unsubscribe = listenToAllOrders((orders) => {
-        setMyOrders(orders.filter(o => o.userId === profile.uid));
+      const unsubMain = listenToUserOrders(profile.uid, (orders) => {
+        setMyOrders(orders);
       });
-      return unsubscribe;
+
+      // Listen for rejected/cancelled to show banner and ensure removal
+      const rejectedQuery = query(
+        collection(db, 'orders'),
+        where('userId', '==', profile.uid),
+        where('paymentStatus', '==', 'REJECTED')
+      );
+      const unsubRejected = onSnapshot(rejectedQuery, (snap: any) => {
+        if (!snap.empty) {
+          setShowRejectNotice(true);
+          setTimeout(() => setShowRejectNotice(false), 3000);
+        }
+      });
+
+      return () => {
+        unsubMain();
+        unsubRejected();
+      };
     }
   }, [profile?.uid]);
 
   const activeOrder = useMemo(() => {
-    return myOrders.find(o => o.orderStatus !== 'SERVED' && o.orderStatus !== 'CANCELLED');
+    return myOrders.find(o => o.orderStatus !== 'SERVED' && o.orderStatus !== 'CANCELLED' && o.paymentStatus !== 'REJECTED');
   }, [myOrders]);
 
   useEffect(() => {
@@ -85,9 +105,19 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
         newCart[item.id].quantity += delta;
         if (newCart[item.id].quantity <= 0) delete newCart[item.id];
       }
-      localStorage.setItem('joe_cart', JSON.stringify(Object.values(newCart)));
+      const cartArray = Object.values(newCart);
+      localStorage.setItem('joe_cart', JSON.stringify(cartArray));
+      // Sync draft cart to Firestore for reliability
+      if (profile?.uid) {
+        saveCartDraft(profile.uid, cartArray);
+      }
       return newCart;
     });
+  };
+
+  const formatTime = (ts?: number) => {
+    if (!ts) return '';
+    return new Date(ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   };
 
   return (
@@ -224,6 +254,16 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
           ))}
         </div>
       </div>
+
+      {showRejectNotice && (
+        <div className="mx-4 my-3 bg-error/10 border border-error/20 text-error rounded-2xl p-4 flex items-center gap-3 animate-in fade-in duration-200">
+          <AlertCircle className="w-5 h-5" />
+          <div>
+            <p className="text-sm font-black">Payment rejected by cashier</p>
+            <p className="text-xs text-error/80">Please review and place a new order.</p>
+          </div>
+        </div>
+      )}
 
       {/* Live Order Tracker Banner */}
       {activeOrder && (

@@ -69,7 +69,7 @@ const App: React.FC = () => {
       setView('HOME');
       return;
     }
-    
+
     // SPECIAL CASE: If we're on HOME view but no profile yet, check for guest profile in sessionStorage
     // This handles the case where handleStartOrdering routed immediately but useAuth hasn't detected it yet
     // CRITICAL: This must run BEFORE the else block to prevent redirecting HOME → WELCOME

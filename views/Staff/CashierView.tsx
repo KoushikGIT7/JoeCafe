@@ -3,14 +3,15 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   LogOut, CheckCircle, Clock, Banknote, RefreshCw, Search, LayoutDashboard, 
   FileText, BarChart3, Settings, X, AlertCircle, TrendingUp, DollarSign,
-  Receipt, Download, Calendar, Filter, Menu
+  Receipt, Download, Calendar, Filter, Menu, PieChart as PieIcon, Image as ImageIcon
 } from 'lucide-react';
 import { UserProfile, Order } from '../../types';
-import { listenToPendingCashOrders, confirmCashPayment, listenToAllOrders } from '../../services/firestore-db';
+import { listenToPendingCashOrders, confirmCashPayment, rejectCashPayment, listenToAllOrders } from '../../services/firestore-db';
 import Logo from '../../components/Logo';
 import { offlineDetector } from '../../utils/offlineDetector';
 import SyncStatus from '../../components/SyncStatus';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
+import { fetchReport, exportReport, ExportFormat } from '../../services/reporting';
 
 interface CashierViewProps {
   profile: UserProfile;
@@ -26,6 +27,11 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
   const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
   const [allOrders, setAllOrders] = useState<Order[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [reportStart, setReportStart] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [reportEnd, setReportEnd] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportData, setReportData] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'SUCCESS'>('ALL');
   const [filterPayment, setFilterPayment] = useState<'ALL' | 'CASH' | 'ONLINE'>('ALL');
@@ -52,6 +58,24 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
     return () => unsubs.forEach(fn => fn());
   }, [activeTab]);
 
+  useEffect(() => {
+    const loadReport = async () => {
+      setReportLoading(true);
+      try {
+        const start = new Date(reportStart);
+        const end = new Date(reportEnd);
+        const data = await fetchReport({ role: 'cashier', start, end });
+        setReportData(data);
+      } catch (err) {
+        console.error('Report load error:', err);
+        setReportData(null);
+      } finally {
+        setReportLoading(false);
+      }
+    };
+    loadReport();
+  }, [reportStart, reportEnd]);
+
 
   const handleConfirm = async (orderId: string) => {
     setConfirming(orderId);
@@ -67,8 +91,29 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
 
   const handleReject = async (orderId: string) => {
     if (!confirm('Reject this cash payment request?')) return;
-    // Rejection logic - mark as failed
-    alert('Order rejected');
+    setRejecting(orderId);
+    try {
+      await rejectCashPayment(orderId, profile.uid);
+      offlineDetector.recordPing();
+      alert('Order Rejected');
+    } catch (err: any) {
+      alert(err.message || 'Failed to reject payment');
+    } finally {
+      setRejecting(null);
+    }
+  };
+
+  const formatTime = (ts?: number) => {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const hasReportData = reportData && reportData.orders && reportData.orders.length > 0;
+
+  const handleExport = async (format: ExportFormat) => {
+    if (!reportData || !hasReportData) return;
+    await exportReport(reportData, { typeLabel: 'Daily', format });
   };
 
   // Dashboard metrics
@@ -320,7 +365,7 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
               <div className="flex gap-3">
                 <button
                   onClick={() => handleConfirm(order.id)}
-                  disabled={!!confirming}
+                  disabled={!!confirming || !!rejecting}
                   className="flex-1 bg-green-500 hover:bg-green-600 text-white font-black py-4 rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 shadow-lg"
                 >
                   {confirming === order.id ? <RefreshCw className="animate-spin w-5 h-5" /> : <CheckCircle className="w-5 h-5" />}
@@ -328,10 +373,10 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
                 </button>
                 <button
                   onClick={() => handleReject(order.id)}
-                  disabled={!!confirming}
+                  disabled={!!confirming || !!rejecting}
                   className="px-6 bg-red-500 hover:bg-red-600 text-white font-black py-4 rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 shadow-lg"
                 >
-                  <X className="w-5 h-5" />
+                  {rejecting === order.id ? <RefreshCw className="w-5 h-5 animate-spin" /> : <X className="w-5 h-5" />}
                   REJECT
                 </button>
               </div>
@@ -402,8 +447,9 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
                 filteredOrders.map(order => (
                   <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
-                      <p className="font-black text-textMain">#{order.id.slice(-8).toUpperCase()}</p>
-                      <p className="text-xs text-textSecondary">{order.userName}</p>
+                    <p className="font-black text-textMain">#{order.id.slice(-8).toUpperCase()}</p>
+                    <p className="text-xs text-textSecondary">{order.userName}</p>
+                    <p className="text-[10px] text-textSecondary">Created: {formatTime(order.createdAt)}</p>
                     </td>
                     <td className="px-6 py-4">
                       <span className={`px-3 py-1 rounded-full text-xs font-black ${
@@ -416,6 +462,12 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
                     </td>
                     <td className="px-6 py-4">
                       <p className="font-black text-textMain">₹{order.totalAmount}</p>
+                      {order.paymentStatus === 'SUCCESS' && order.confirmedAt && (
+                        <p className="text-[10px] text-green-600 font-black mt-1">Approved: {formatTime(order.confirmedAt)}</p>
+                      )}
+                      {order.paymentStatus === 'REJECTED' && order.rejectedAt && (
+                        <p className="text-[10px] text-red-600 font-black mt-1">Rejected: {formatTime(order.rejectedAt)}</p>
+                      )}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`px-3 py-1 rounded-full text-xs font-black ${
@@ -495,26 +547,105 @@ const CashierView: React.FC<CashierViewProps> = ({ profile, onLogout }) => {
 
   const renderReports = () => (
     <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="bg-white rounded-2xl p-8 border border-gray-200 shadow-lg">
-        <h2 className="text-2xl font-black text-textMain mb-4 uppercase">Export Reports</h2>
-        <p className="text-sm text-textSecondary mb-6">Download reports in various formats</p>
-        
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[
-            { format: 'PDF', icon: FileText, desc: 'Management Report' },
-            { format: 'Excel', icon: BarChart3, desc: 'Accounting Sheet' },
-            { format: 'CSV', icon: Download, desc: 'Audit Log' }
-          ].map(({ format, icon: Icon, desc }) => (
-            <button
-              key={format}
-              className="bg-gray-50 hover:bg-primary hover:text-white p-6 rounded-xl border-2 border-gray-200 hover:border-primary transition-all text-left group"
-            >
-              <Icon className="w-8 h-8 mb-3 text-primary group-hover:text-white" />
-              <p className="font-black text-lg mb-1">{format}</p>
-              <p className="text-xs text-textSecondary group-hover:text-white/80">{desc}</p>
-            </button>
-          ))}
+      <div className="bg-white rounded-2xl p-6 sm:p-8 border border-gray-200 shadow-lg">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-black text-textMain uppercase">Cashier Reports</h2>
+            <p className="text-sm text-textSecondary">Daily cash collection, approvals vs rejects</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
+            {(['pdf','csv','xlsx','png','json'] as ExportFormat[]).map(f => (
+              <button
+                key={f}
+                onClick={() => handleExport(f)}
+                disabled={!hasReportData || reportLoading}
+                className="px-4 py-3 bg-primary text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {f.toUpperCase()}
+              </button>
+            ))}
+          </div>
         </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
+          <div>
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">From</p>
+            <input type="date" value={reportStart} onChange={e => setReportStart(e.target.value)} className="w-full bg-gray-50 border border-black/5 rounded-xl px-3 py-2 text-sm font-bold" />
+          </div>
+          <div>
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">To</p>
+            <input type="date" value={reportEnd} onChange={e => setReportEnd(e.target.value)} className="w-full bg-gray-50 border border-black/5 rounded-xl px-3 py-2 text-sm font-bold" />
+          </div>
+          <div className="flex flex-col justify-center">
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">Total Revenue</p>
+            <p className="text-2xl font-black text-textMain">₹{reportData?.summary?.totalRevenue?.toLocaleString() || 0}</p>
+          </div>
+          <div className="flex flex-col justify-center">
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">Approved / Rejected</p>
+            <p className="text-xl font-black text-textMain">{reportData?.summary?.approvedCount || 0} / {reportData?.summary?.rejectedCount || 0}</p>
+          </div>
+        </div>
+
+        {reportLoading && (
+          <div className="py-10 flex justify-center">
+            <RefreshCw className="w-8 h-8 animate-spin text-primary" />
+          </div>
+        )}
+
+        {!reportLoading && (!reportData || !hasReportData) && (
+          <div className="py-10 text-center text-textSecondary font-bold">No records found for selected period</div>
+        )}
+
+        {!reportLoading && hasReportData && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-8">
+            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-200">
+              <h3 className="text-sm font-black text-textSecondary uppercase mb-3">Revenue Trend</h3>
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={reportData.revenueTrend}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip />
+                    <Bar dataKey="revenue" fill="#0F9D58" radius={[6,6,0,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-200">
+              <h3 className="text-sm font-black text-textSecondary uppercase mb-3">Item Sales</h3>
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={reportData.itemSales.slice(0,8)}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip />
+                    <Bar dataKey="quantity" fill="#F59E0B" radius={[6,6,0,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-200">
+              <h3 className="text-sm font-black text-textSecondary uppercase mb-3">Payment Split</h3>
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={reportData.paymentSplit} dataKey="value" nameKey="name" innerRadius={40} outerRadius={70} paddingAngle={3}>
+                      {reportData.paymentSplit.map((_: any, idx: number) => (
+                        <Cell key={idx} fill={['#0F9D58','#F59E0B','#6366F1'][idx % 3]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

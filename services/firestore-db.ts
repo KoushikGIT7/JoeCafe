@@ -39,6 +39,18 @@ import {
 } from "../types";
 import { DEFAULT_FOOD_IMAGE, INITIAL_MENU } from "../constants";
 import { parseQRPayload, verifySecureHash, verifySecureHashSync, generateQRPayload, generateQRPayloadSync, isQRExpired } from "./qr";
+export const saveCartDraft = async (userId: string, items: any[]): Promise<void> => {
+  try {
+    await setDoc(doc(db, "carts", userId), {
+      userId,
+      items,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  } catch (error) {
+    console.error("Error saving cart draft:", error);
+  }
+};
+
 
 // ============================================================================
 // TYPE CONVERSIONS
@@ -538,6 +550,12 @@ export const createOrder = async (orderData: Omit<Order, 'id' | 'createdAt'>): P
 
     await setDoc(doc(db, "orders", id), orderToFirestore(newOrder));
     console.log('✅ Order created in Firestore:', id);
+    try {
+      const { invalidateReportsCache } = await import('./reporting');
+      invalidateReportsCache();
+    } catch (e) {
+      // optional cache clear
+    }
     return id;
   } catch (error: any) {
     // Enhanced error handling for network failures
@@ -603,6 +621,25 @@ export const listenToAllOrders = (callback: (orders: Order[]) => void): (() => v
   );
 };
 
+export const listenToUserOrders = (userId: string, callback: (orders: Order[]) => void): (() => void) => {
+  return onSnapshot(
+    query(
+      collection(db, "orders"),
+      where("userId", "==", userId),
+      where("paymentStatus", "in", ["SUCCESS", "PENDING"]),
+      orderBy("createdAt", "desc")
+    ),
+    (snapshot) => {
+      const orders = snapshot.docs.map(doc => firestoreToOrder(doc.id, doc.data()));
+      callback(orders);
+    },
+    (error) => {
+      console.error("Error listening to user orders:", error);
+      callback([]);
+    }
+  );
+};
+
 export const listenToPendingCashOrders = (callback: (orders: Order[]) => void): (() => void) => {
   return onSnapshot(
     query(
@@ -643,8 +680,48 @@ export const confirmCashPayment = async (orderId: string, cashierUid: string): P
       });
     });
     console.log('✅ Cash payment confirmed:', orderId);
+    try {
+      const { invalidateReportsCache } = await import('./reporting');
+      invalidateReportsCache();
+    } catch (e) {
+      // optional
+    }
   } catch (error) {
     console.error("Error confirming cash payment:", error);
+    throw error;
+  }
+};
+
+export const rejectCashPayment = async (orderId: string, cashierUid: string): Promise<void> => {
+  try {
+    const orderRef = doc(db, "orders", orderId);
+    await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error("Order not found");
+      }
+      const orderData = orderSnap.data();
+      if (orderData.paymentStatus !== 'PENDING') {
+        throw new Error("ALREADY_PROCESSED");
+      }
+
+      tx.update(orderRef, {
+        paymentStatus: 'REJECTED',
+        orderStatus: 'CANCELLED',
+        rejectedAt: serverTimestamp(),
+        rejectedBy: cashierUid,
+        qrStatus: 'INACTIVE'
+      });
+    });
+    console.log('✅ Cash payment rejected:', orderId);
+    try {
+      const { invalidateReportsCache } = await import('./reporting');
+      invalidateReportsCache();
+    } catch (e) {
+      // optional
+    }
+  } catch (error) {
+    console.error("Error rejecting cash payment:", error);
     throw error;
   }
 };

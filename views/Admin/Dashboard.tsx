@@ -19,6 +19,7 @@ import {
 } from '../../services/firestore-db';
 import { CATEGORIES } from '../../constants';
 import Logo from '../../components/Logo';
+import { fetchReport, exportReport, ExportFormat } from '../../services/reporting';
 import { offlineDetector } from '../../utils/offlineDetector';
 import SyncStatus from '../../components/SyncStatus';
 
@@ -29,7 +30,7 @@ interface AdminDashboardProps {
   onLogout: () => void;
 }
 
-type AdminTab = 'Overview' | 'Team' | 'Menu' | 'Inventory' | 'Settings';
+type AdminTab = 'Overview' | 'Team' | 'Menu' | 'Inventory' | 'Settings' | 'Reports';
 
 const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('Overview');
@@ -40,7 +41,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
-  
+  const [reportStart, setReportStart] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [reportEnd, setReportEnd] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportData, setReportData] = useState<any>(null);
+
   // Menu Modal State
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -79,6 +84,24 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
     ];
     return () => unsubs.forEach(fn => fn());
   }, []);
+
+  useEffect(() => {
+    const loadReport = async () => {
+      setReportLoading(true);
+      try {
+        const start = new Date(reportStart);
+        const end = new Date(reportEnd);
+        const data = await fetchReport({ role: 'admin', start, end });
+        setReportData(data);
+      } catch (e) {
+        console.error('Admin report load error', e);
+        setReportData(null);
+      } finally {
+        setReportLoading(false);
+      }
+    };
+    loadReport();
+  }, [reportStart, reportEnd]);
 
 
   const stats = useMemo(() => {
@@ -212,8 +235,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
     { id: 'Team', icon: UsersIcon },
     { id: 'Menu', icon: MenuIcon },
     { id: 'Inventory', icon: Package },
+    { id: 'Reports', icon: FileText },
     { id: 'Settings', icon: SettingsIcon },
   ] as const;
+
+  const hasReportData = reportData && reportData.orders && reportData.orders.length > 0;
+  const handleExport = async (format: ExportFormat) => {
+    if (!hasReportData || !reportData) return;
+    await exportReport(reportData, { typeLabel: 'Admin', format });
+  };
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full bg-white">
@@ -728,6 +758,117 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
     </div>
   );
 
+  const renderReports = () => (
+    <div className="space-y-6 animate-in fade-in duration-500">
+      <div className="bg-white rounded-[2rem] border border-black/5 shadow-sm p-6 sm:p-8">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h3 className="text-2xl font-black text-textMain uppercase tracking-tighter">Reports</h3>
+            <p className="text-sm text-textSecondary">Revenue, splits, item rankings</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap gap-2 sm:gap-3">
+            {(['pdf','csv','xlsx','png','json'] as ExportFormat[]).map(fmt => (
+              <button
+                key={fmt}
+                onClick={() => handleExport(fmt)}
+                disabled={!hasReportData || reportLoading}
+                className="px-4 py-3 bg-primary text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {fmt.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
+          <div>
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">From</p>
+            <input type="date" value={reportStart} onChange={e => setReportStart(e.target.value)} className="w-full bg-gray-50 border border-black/5 rounded-xl px-3 py-2 text-sm font-bold" />
+          </div>
+          <div>
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">To</p>
+            <input type="date" value={reportEnd} onChange={e => setReportEnd(e.target.value)} className="w-full bg-gray-50 border border-black/5 rounded-xl px-3 py-2 text-sm font-bold" />
+          </div>
+          <div className="flex flex-col justify-center">
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">Total Revenue</p>
+            <p className="text-2xl font-black text-textMain">₹{reportData?.summary?.totalRevenue?.toLocaleString() || 0}</p>
+          </div>
+          <div className="flex flex-col justify-center">
+            <p className="text-[10px] font-black text-textSecondary uppercase mb-1">Orders</p>
+            <p className="text-xl font-black text-textMain">{reportData?.summary?.totalOrders || 0}</p>
+          </div>
+        </div>
+
+        {reportLoading && (
+          <div className="py-10 flex justify-center">
+            <RefreshCw className="w-8 h-8 animate-spin text-primary" />
+          </div>
+        )}
+
+        {!reportLoading && (!reportData || !hasReportData) && (
+          <div className="py-10 text-center text-textSecondary font-bold">No records found for selected period</div>
+        )}
+
+        {!reportLoading && hasReportData && (
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-8">
+            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-200">
+              <h4 className="text-sm font-black text-textSecondary uppercase mb-3">Revenue Trend</h4>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={reportData.revenueTrend}>
+                    <defs>
+                      <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0F9D58" stopOpacity={0.2}/>
+                        <stop offset="95%" stopColor="#0F9D58" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip />
+                    <Area type="monotone" dataKey="revenue" stroke="#0F9D58" strokeWidth={3} fill="url(#revGrad)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-200">
+              <h4 className="text-sm font-black text-textSecondary uppercase mb-3">Item Sales Ranking</h4>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={reportData.itemSales.slice(0,8)}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip />
+                    <Bar dataKey="quantity" fill="#F59E0B" radius={[6,6,0,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-200">
+              <h4 className="text-sm font-black text-textSecondary uppercase mb-3">Cash vs Online</h4>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={reportData.paymentSplit} dataKey="value" nameKey="name" innerRadius={50} outerRadius={80} paddingAngle={4}>
+                      {reportData.paymentSplit.map((_: any, idx: number) => (
+                        <Cell key={idx} fill={['#0F9D58','#6366F1','#F59E0B'][idx % 3]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   const renderSettings = () => (
     <div className="max-w-5xl mx-auto space-y-10 animate-in zoom-in-95 duration-500">
       <div className="bg-white p-12 rounded-[3.5rem] border border-black/5 shadow-sm space-y-12">
@@ -872,7 +1013,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
                 updateSettings({ announcement: e.target.value });
                 offlineDetector.recordPing();
               }}
-              className="w-full bg-gray-50 border-none rounded-[2.5rem] p-8 font-bold text-sm h-36 outline-none focus:ring-2 focus:ring-primary/20 resize-none transition-all shadow-inner"
+              className="w-full bg-gray-50 border-none rounded-[2.5rem] p-8 font-bold text-sm h-36 outline-none focus:ring-2 focus:ring-primary/20 resize-none transition-all shadow-inner" 
               placeholder="Type message for all active node headers..." 
             />
           </div>
@@ -927,6 +1068,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile, onLogout }) =>
           {activeTab === 'Team' && renderTeam()}
           {activeTab === 'Menu' && renderMenu()}
           {activeTab === 'Inventory' && renderInventory()}
+          {activeTab === 'Reports' && renderReports()}
         </div>
       </main>
 
