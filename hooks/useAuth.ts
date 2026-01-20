@@ -30,8 +30,14 @@ export const useAuth = (): UseAuthReturn => {
 
       if (firebaseUser) {
         setUser(firebaseUser);
-        if (userProfile) setProfile(userProfile);
-        setLoading(false);
+        // onAuthStateChange should always provide a profile for authenticated users
+        // (either from Firestore or a fallback). Accept it even if null temporarily.
+        setProfile(userProfile);
+        // Only set loading to false once we have a profile
+        // This ensures routing waits for profile to be ready
+        if (userProfile) {
+          setLoading(false);
+        }
       } else {
         setUser(null);
         setProfile(null);

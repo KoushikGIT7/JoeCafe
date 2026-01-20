@@ -205,6 +205,11 @@ const App: React.FC = () => {
   // Each portal view is protected - only accessible to users with matching role
   switch (view) {
     case 'WELCOME':
+      // Safety guard: if we somehow still have view='WELCOME' but user is authenticated,
+      // immediately show the student home instead of looping on Welcome.
+      if (user && profile) {
+        return <HomeView profile={profile} onProceed={navigateToPayment} onLogout={handleLogout} />;
+      }
       // Welcome is only meaningful when there is NO authenticated Firebase user
       return (
         <WelcomeView
