@@ -56,7 +56,15 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
   }, [profile?.uid]);
 
   const activeOrder = useMemo(() => {
-    return myOrders.find(o => o.orderStatus !== 'SERVED' && o.orderStatus !== 'CANCELLED' && o.paymentStatus !== 'REJECTED');
+    // Student-facing "active" order means:
+    // - Cash order waiting for cashier (paymentStatus === 'PENDING'), OR
+    // - Online / approved order with QR still ACTIVE and not yet scanned at counter
+    return myOrders.find((o) => {
+      if (o.paymentStatus === 'REJECTED' || o.orderStatus === 'CANCELLED') return false;
+      if (o.paymentStatus === 'PENDING') return true;
+      if (o.paymentStatus === 'SUCCESS' && o.qrStatus === 'ACTIVE') return true;
+      return false;
+    });
   }, [myOrders]);
 
   useEffect(() => {
@@ -255,11 +263,15 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
              <div className="flex justify-between items-start">
                <div>
                  <div className="flex items-center gap-2 mb-1">
-                   <Zap className={`w-3 h-3 ${activeOrder.paymentStatus === 'PENDING' ? 'text-cash' : 'text-primary'} animate-pulse`} />
+                   <Zap className={`w-3 h-3 ${
+                     activeOrder.paymentStatus === 'PENDING' ? 'text-cash' : 'text-primary'
+                   } animate-pulse`} />
                    <p className="text-[10px] font-black uppercase tracking-widest text-textSecondary">Active Order Status</p>
                  </div>
                  <h4 className="text-xl font-black text-textMain tracking-tighter">
-                   {activeOrder.paymentStatus === 'PENDING' ? 'Awaiting Cash' : 'Preparing Meal'}
+                   {activeOrder.paymentStatus === 'PENDING'
+                     ? 'Awaiting Cash at Counter'
+                     : 'Ready to Scan at Serving Counter'}
                  </h4>
                </div>
                <div className="bg-white/80 backdrop-blur px-4 py-2 rounded-2xl border border-black/5 shadow-sm text-center">
@@ -280,13 +292,15 @@ const HomeView: React.FC<HomeViewProps> = ({ profile, onProceed, onLogout }) => 
              </div>
 
              <div className="flex items-center gap-3">
-               <div className={`p-2 rounded-xl ${activeOrder.paymentStatus === 'PENDING' ? 'bg-cash/10 text-cash' : 'bg-primary/10 text-primary'}`}>
+              <div className={`p-2 rounded-xl ${
+                activeOrder.paymentStatus === 'PENDING' ? 'bg-cash/10 text-cash' : 'bg-primary/10 text-primary'
+              }`}>
                  <CheckCircle2 className="w-4 h-4" />
                </div>
                <p className="text-[10px] font-bold text-textSecondary leading-tight">
                  {activeOrder.paymentStatus === 'PENDING' 
-                   ? 'Please visit the counter to confirm your order payment.' 
-                   : 'Payment confirmed! Head to the serving counter to scan your token.'}
+                   ? 'Please visit the cashier counter to complete your cash payment.' 
+                   : 'Payment confirmed! Head to the serving counter to scan your QR token.'}
                </p>
              </div>
            </div>
