@@ -329,11 +329,32 @@ export const onAuthStateChange = (
 
         callback(firebaseUser, profile);
       } catch (error) {
-        // Firestore read failed - log but don't block auth
+        // Firestore read failed - log but don't block auth or routing
         console.error("❌ onAuthStateChange: Failed to fetch user profile:", error);
-        // Callback with null profile but keep user authenticated
-        // This allows app to continue functioning, profile will be fetched on next check
-        callback(firebaseUser, null);
+
+        // FALLBACK: construct an in-memory student profile so routing can proceed
+        const fallbackProfile: UserProfile = {
+          uid: firebaseUser.uid,
+          name: firebaseUser.displayName || 'Student',
+          email: firebaseUser.email || '',
+          role: 'student',
+          active: true,
+          createdAt: Date.now(),
+          lastActive: Date.now(),
+        };
+
+        // Try to upsert this fallback profile to Firestore in the background (non-blocking)
+        createUserProfile(
+          firebaseUser.uid,
+          fallbackProfile.email,
+          fallbackProfile.name,
+          fallbackProfile.role
+        ).catch((err) => {
+          console.error('❌ onAuthStateChange: Failed to upsert fallback profile:', err);
+        });
+
+        // Continue with authenticated user + fallback profile so the app can route out of Welcome
+        callback(firebaseUser, fallbackProfile);
       }
     } else {
       callback(null, null);
